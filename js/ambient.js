@@ -139,16 +139,63 @@ const BAND_RGB = [
 const FOG_STEPS = [1, 0.44, 0.17];
 const BAND_COUNT = BAND_RGB.length;
 const FOG_COUNT = FOG_STEPS.length;
-const STYLE_CRISP = [];
-const STYLE_HALO = [];
-for (let b = 0; b < BAND_COUNT; b++) {
-  for (let f = 0; f < FOG_COUNT; f++) {
-    const [r, g, bl] = BAND_RGB[b];
-    const k = FOG_STEPS[f];
-    STYLE_CRISP.push(`rgba(${r},${g},${bl},${(0.8 * k).toFixed(3)})`);
-    STYLE_HALO.push(`rgba(${r},${g},${bl},${(0.22 * k).toFixed(3)})`);
+
+// 正在播放页会把封面主色注入，让海面跟着封面偏色（整页染色才统一）
+let accentRgb = null;
+const ACCENT_MIX = [0.16, 0.28, 0.4, 0.48];   // 越亮的色带吸收越多封面色
+let STYLE_CRISP = [];
+let STYLE_HALO = [];
+
+let SKY_STOPS = [];
+let SEA_STOPS = [];
+let BODY_STROKE = 'rgba(2, 11, 9, .6)';
+
+// 把固定的暗色按比例拉向当前主色：整页才不会一半暖一半绿
+function tinted(rgb, w) {
+  if (!accentRgb) return rgb;
+  return [
+    Math.round(rgb[0] + (accentRgb[0] - rgb[0]) * w),
+    Math.round(rgb[1] + (accentRgb[1] - rgb[1]) * w),
+    Math.round(rgb[2] + (accentRgb[2] - rgb[2]) * w),
+  ];
+}
+const css = (rgb, a) => (a === undefined
+  ? `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`
+  : `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a})`);
+
+function rebuildStyles() {
+  SKY_STOPS = [
+    css(tinted([3, 8, 6], 0.12)),
+    css(tinted([4, 18, 15], 0.15)),
+    css(tinted([5, 25, 20], 0.16)),
+    css(tinted([2, 10, 8], 0.12)),
+  ];
+  SEA_STOPS = [
+    css(tinted([4, 18, 15], 0.15), 0),
+    css(tinted([4, 22, 18], 0.15), 0.55),
+    css(tinted([2, 12, 10], 0.14), 0.8),
+    css(tinted([1, 6, 5], 0.12), 0.92),
+  ];
+  BODY_STROKE = css(tinted([2, 11, 9], 0.15), 0.6);
+
+  STYLE_CRISP = [];
+  STYLE_HALO = [];
+  for (let b = 0; b < BAND_COUNT; b++) {
+    let [r, g, bl] = BAND_RGB[b];
+    if (accentRgb) {
+      const w = ACCENT_MIX[b];
+      r = Math.round(r + (accentRgb[0] - r) * w);
+      g = Math.round(g + (accentRgb[1] - g) * w);
+      bl = Math.round(bl + (accentRgb[2] - bl) * w);
+    }
+    for (let f = 0; f < FOG_COUNT; f++) {
+      const k = FOG_STEPS[f];
+      STYLE_CRISP.push(`rgba(${r},${g},${bl},${(0.8 * k).toFixed(3)})`);
+      STYLE_HALO.push(`rgba(${r},${g},${bl},${(0.22 * k).toFixed(3)})`);
+    }
   }
 }
+rebuildStyles();
 
 const QUALITY = [
   { nx: 84, nz: 62 },
@@ -357,20 +404,27 @@ function updateCamera(dt) {
 function drawSky(ctx) {
   const W = S.W, H = S.H;
   const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#030806');
-  g.addColorStop(0.46, '#04120f');
-  g.addColorStop(0.72, '#051914');
-  g.addColorStop(1, '#020a08');
+  g.addColorStop(0, SKY_STOPS[0]);
+  g.addColorStop(0.46, SKY_STOPS[1]);
+  g.addColorStop(0.72, SKY_STOPS[2]);
+  g.addColorStop(1, SKY_STOPS[3]);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
 
-  // 地平线光晕：能量越强越亮，作为线框的“环境光”
+  // 地平线光晕：能量越强越亮，作为线框的“环境光”；有色注入时跟着封面走
   const span = Math.max(W, H);
   const hy = H * 0.52 - H * 0.06;
   const glow = ctx.createRadialGradient(W * 0.5, hy, 0, W * 0.5, hy, span * 0.72);
   const a = 0.1 + A.energy * 0.2 + S.beat * 0.12;
-  glow.addColorStop(0, `rgba(70,230,176,${a.toFixed(3)})`);
-  glow.addColorStop(0.42, `rgba(46,150,170,${(a * 0.42).toFixed(3)})`);
+  const mix = (c, ref, w) => Math.round(c + (ref - c) * w);
+  const g1 = accentRgb
+    ? accentRgb
+    : [70, 230, 176];
+  const g2 = accentRgb
+    ? [mix(46, accentRgb[0], 0.55), mix(150, accentRgb[1], 0.45), mix(170, accentRgb[2], 0.55)]
+    : [46, 150, 170];
+  glow.addColorStop(0, `rgba(${g1[0]},${g1[1]},${g1[2]},${a.toFixed(3)})`);
+  glow.addColorStop(0.42, `rgba(${g2[0]},${g2[1]},${g2[2]},${(a * 0.42).toFixed(3)})`);
   glow.addColorStop(1, 'rgba(3,8,6,0)');
   ctx.globalCompositeOperation = 'lighter';
   ctx.fillStyle = glow;
@@ -380,10 +434,10 @@ function drawSky(ctx) {
   // 海面主体：地平线以下压暗，线框才像浮在水面上而不是飘在空中
   const top = H * 0.5;
   const sea = ctx.createLinearGradient(0, top, 0, H);
-  sea.addColorStop(0, 'rgba(4, 18, 15, 0)');
-  sea.addColorStop(0.22, 'rgba(4, 22, 18, .55)');
-  sea.addColorStop(0.62, 'rgba(2, 12, 10, .80)');
-  sea.addColorStop(1, 'rgba(1, 6, 5, .92)');
+  sea.addColorStop(0, SEA_STOPS[0]);
+  sea.addColorStop(0.22, SEA_STOPS[1]);
+  sea.addColorStop(0.62, SEA_STOPS[2]);
+  sea.addColorStop(1, SEA_STOPS[3]);
   ctx.fillStyle = sea;
   ctx.fillRect(0, top, W, H - top);
 }
@@ -469,7 +523,7 @@ function drawSea(ctx, dt) {
   // --- 实体层：近处用近黑粗描边压一层，遮住背后的线，海面才有体积；
   //     只作用于最近的雾级，否则远处密集的行会被叠成一条黑带 ---
   ctx.globalCompositeOperation = 'source-over';
-  ctx.strokeStyle = 'rgba(2, 11, 9, .6)';
+  ctx.strokeStyle = BODY_STROKE;
   ctx.lineWidth = 5;
   for (let k = 0; k < paths.length; k++) {
     if (k % FOG_COUNT === 0) ctx.stroke(paths[k]);
@@ -604,6 +658,19 @@ export function setEnabled(on) {
     if (S.canvas) S.canvas.hidden = true;
     if (S.veil) S.veil.hidden = true;
   }
+}
+
+function parseRgb(v) {
+  if (!v) return null;
+  const m = String(v).match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+/** 正在播放页用：把封面主色注进海面配色；传 null 复原 */
+export function setTint(rgb) {
+  accentRgb = parseRgb(rgb);
+  rebuildStyles();
 }
 
 export function syncTheme() {

@@ -7,6 +7,7 @@ import * as art from './art.js';
 import * as eq from './eq.js';
 import { parseLyrics, activeLine } from './lyrics.js';
 import * as views from './views.js';
+import * as ambient from './ambient.js';
 
 let els = {};        // 容器元素
 let R = {};          // 缓存的 DOM 引用（避免每帧 querySelector）
@@ -287,6 +288,8 @@ export function openNP() {
   // 全屏页要透出背景画布：先把主界面藏起来，否则会连侧栏/列表一起透出来
   document.body.classList.add('np-open');
   document.body.style.overflow = 'hidden';
+  // 海面配色跟着封面走，整页才是一个色调
+  ambient.setTint(tint);
   const on = prefs().lyricsOn;
   els.np.classList.toggle('lyrics-on', on);
   document.querySelectorAll('.c-lyrics').forEach(b => b.classList.toggle('active', on));
@@ -297,6 +300,7 @@ export function closeNP() {
   els.np.classList.remove('open');
   document.body.classList.remove('np-open');
   document.body.style.overflow = '';
+  ambient.setTint(null);
   if (queueOpen) toggleQueue(false);
   updateVizLoop();
 }
@@ -309,6 +313,7 @@ export const isNPOpen = () => els.np.classList.contains('open');
 function applyTint() {
   document.getElementById('npArtGlow').style.background = tint || 'var(--accent-weak)';
   els.np.querySelector('.np-bg').style.setProperty('--np-tint', tint || 'transparent');
+  if (isNPOpen()) ambient.setTint(tint);
 }
 
 function updateTrack() {

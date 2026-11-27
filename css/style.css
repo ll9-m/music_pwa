@@ -124,6 +124,12 @@ html[data-theme="glass"] {
   pointer-events: none; display: block;
 }
 
+/* 内容区压一层薄雾（#view 高度跟着内容走，所以铺在整列上）：
+   海面仍可见，但列表文字不会和密集线框打架 */
+html[data-theme="glass"] .content-col {
+  background: linear-gradient(180deg, rgba(3, 10, 9, .72) 0%, rgba(3, 10, 9, .66) 46%, rgba(3, 10, 9, .78) 100%);
+}
+
 /* 暗角 + 胶片颗粒：纯静态图层，不参与逐帧计算 */
 #ambientVeil {
   position: fixed; inset: 0; z-index: -1; pointer-events: none;
@@ -613,12 +619,15 @@ body.np-open #app, body.np-open #playbar { visibility: hidden; }
 .np-bg { position: absolute; inset: 0; background: var(--np-veil); transition: background-color .25s; }
 .np-bg::before {
   content: ""; position: absolute; inset: 0;
-  background: radial-gradient(120vmax 90vmax at 50% -30%, var(--np-tint, transparent), transparent 58%);
+  /* 封面主色当作两处柔和光源：左上主光 + 右下补光 */
+  background:
+    radial-gradient(78vmax 66vmax at 22% 0%, var(--np-tint, transparent), transparent 56%),
+    radial-gradient(60vmax 52vmax at 88% 100%, var(--np-tint, transparent), transparent 58%);
   opacity: .42; transition: background .6s, opacity .3s;
 }
 html[data-theme="dark"] .np-bg::before { opacity: .34; }
-/* 玻璃主题：封面氛围色只做极淡的染色，别把海面糊掉 */
-html[data-theme="glass"] .np-bg::before { opacity: .12; }
+/* 玻璃主题：封面主色留在画面上当氛围光源，但别把线框海面糊掉 */
+html[data-theme="glass"] .np-bg::before { opacity: .26; }
 
 .np-sheet {
   position: relative; height: 100dvh;
@@ -721,7 +730,7 @@ html[data-theme="glass"] .np-bg::before { opacity: .12; }
   html[data-theme="glass"] .np-body {
     background:
       linear-gradient(158deg, rgba(212,255,240,.14) 0%, rgba(212,255,240,.04) 36%, rgba(212,255,240,0) 64%),
-      rgba(7, 24, 20, .46);
+      rgba(10, 15, 14, .48);
     border-color: rgba(150, 240, 212, .26);
     -webkit-backdrop-filter: var(--glass-blur);
     backdrop-filter: var(--glass-blur);
@@ -743,15 +752,17 @@ html[data-theme="glass"] .np-bg::before { opacity: .12; }
     border-radius: 26px;
     box-shadow: var(--shadow);
   }
-  /* 两张卡片都撑满可用高度，视觉上更“锚定”，也避免歌词区大片空白玻璃 */
-  .np-left, .np-lyrics { height: 100%; }
+  /* 左卡撑满做锚点；歌词卡高度跟随内容，歌词少的时候不再是一整块空白玻璃 */
+  .np-left { height: 100%; }
   .np-left { max-width: none; padding: 28px 26px 22px; justify-content: center; }
   #np.lyrics-on .np-left { max-width: none; }
   #np.lyrics-on .np-art-wrap { width: min(26vw, 330px); }
   #np.lyrics-on #viz { width: min(26vw, 330px); margin-top: 14px; }
   #np.lyrics-on .np-lyrics {
     display: flex; flex-direction: column; justify-content: safe center;
-    max-height: 100%; margin: 0; padding: 28px 14px;
+    align-self: center;
+    height: auto; min-height: 200px; max-height: 100%;
+    margin: 0; padding: 28px 14px;
   }
   #np.lyrics-on .np-lyrics .lrc-line { font-size: 16px; padding: 9px 0; max-width: 480px; margin: 0 auto; }
   #np.lyrics-on .np-lyrics .lrc-line.active { font-size: 19px; }
@@ -761,9 +772,10 @@ html[data-theme="glass"] .np-bg::before { opacity: .12; }
 @media (min-width: 901px) {
   html[data-theme="glass"] .np-left,
   html[data-theme="glass"] .np-lyrics {
+    /* 基底用中性深色：全屏页背景会随封面偏色，卡片再偏绿就会撞色 */
     background:
       linear-gradient(158deg, rgba(212,255,240,.14) 0%, rgba(212,255,240,.04) 36%, rgba(212,255,240,0) 64%),
-      rgba(7, 24, 20, .46);
+      rgba(10, 15, 14, .48);
     border-color: rgba(150, 240, 212, .26);
     -webkit-backdrop-filter: var(--glass-blur);
     backdrop-filter: var(--glass-blur);
