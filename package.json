@@ -9,6 +9,18 @@
     "test": "node scripts/test-sw-assets.mjs && node scripts/test-lyrics.mjs",
     "test:sw": "node scripts/test-sw-assets.mjs",
     "test:lyrics": "node scripts/test-lyrics.mjs",
-    "test:metadata": "node scripts/test-metadata.js"
+    "test:metadata": "node scripts/test-metadata.js",
+    "typecheck": "tsc --noEmit",
+    "build:web": "node scripts/build-capacitor.mjs",
+    "cap:add": "npm run build:web && cap add android",
+    "cap:sync": "npm run build:web && cap sync android",
+    "cap:open": "cap open android"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
   }
 }
