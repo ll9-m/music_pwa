@@ -2,8 +2,9 @@
 // 缓存版本号：改动任何被缓存的资源后必须 +1，否则用户会继续用旧缓存
 // （v2 用在了首次引入 lyrics.js 时，v3 是番剧库，v4 是移除番剧库，v5 是自适应布局修复，
 // v6 是扫描/播放/视图的多项修复与优化，v7 是多文件夹/统计/文件夹视图/备份等新功能，
-// v8 是多选添加歌曲，v9 是启动重连体验与检查更新修复，v10/v11 是正在播放页布局改版）。
-const CACHE = 'local-music-pwa-v11';
+// v8 是多选添加歌曲，v9 是启动重连体验与检查更新修复，v10/v11 是正在播放页布局改版，
+// v12 是修复旧缓存导致线上首屏空白：静态资源改为网络优先，单个资源失败不再让安装整体失败）。
+const CACHE = 'local-music-pwa-v12';
 const ASSETS = [
   './',
   './index.html',
@@ -29,7 +30,12 @@ const ASSETS = [
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE)
+      .then((c) => c.addAll(ASSETS).catch(async () => {
+        // 单个资源 404 不应让整个安装失败；逐个补齐后仍可正常接管
+        await Promise.all(ASSETS.map((url) => c.add(url).catch(() => {})));
+      }))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -57,17 +63,17 @@ self.addEventListener('fetch', (e) => {
     );
     return;
   }
-  // 静态资源：缓存优先
+  // 静态资源：网络优先，离线回退缓存。
+  // 缓存优先会让已删除模块（如 bili.js）的旧引用一直生效，进而卡死整个模块图。
   e.respondWith(
-    caches.match(req).then((hit) => {
-      if (hit) return hit;
-      return fetch(req).then((res) => {
+    fetch(req)
+      .then((res) => {
         if (res.ok) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(req, copy));
         }
         return res;
-      });
-    })
+      })
+      .catch(() => caches.match(req))
   );
 });

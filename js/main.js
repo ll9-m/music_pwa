@@ -66,7 +66,7 @@ async function boot() {
       }
       await player.restoreState();
     }
-    defer(() => { registerSW(); bindDebug(); }, 500);
+    defer(bindDebug, 500);
   });
 }
 
@@ -134,16 +134,8 @@ function bindRadioProvider() {
 }
 
 // ---------- Service Worker ----------
-function registerSW() {
-  if (!('serviceWorker' in navigator)) return;
-  if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
-  // 「检查更新」按下后（views.js 置 __updateReady），新 SW 接管页面时自动刷新一次，
-  // 否则即使新版本已激活，用户也一直停在旧代码上
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (window.__updateReady) location.reload();
-  });
-  navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW 注册失败', e));
-}
+// 注册与更新已移到 index.html 的启动引导中：即使缓存里的旧模块加载失败，
+// 也能先完成缓存清理和 SW 更新，避免旧缓存把首屏永久卡住。
 
 // ---------- PWA 安装 ----------
 function bindInstall() {
