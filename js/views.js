@@ -7,7 +7,6 @@ import * as player from './player.js';
 import * as art from './art.js';
 import * as eq from './eq.js';
 import { BANDS } from './eq.js';
-import { isMobile, isStandalone } from './layout.js';
 
 export const APP_VERSION = '1.1.0';
 
@@ -286,18 +285,13 @@ function reconnectBanner() {
 }
 
 function emptySource() {
-  const mobile = isMobile();
-  const supports = 'showDirectoryPicker' in window && !mobile;
+  const supports = 'showDirectoryPicker' in window;
   const d = document.createElement('div');
   d.className = 'empty card';
   d.style.cssText = 'padding:48px 24px;margin-top:18px';
-  d.innerHTML = `${icon('folder')}<b>${mobile ? '选择你的音乐文件' : '选择你的音乐文件夹'}</b>
-    <p>${mobile
-      ? '安卓不支持直接选择文件夹：一次选中当前目录的歌曲（长按文件可多选），不同目录可分批添加，不会互相覆盖。封面和歌词会自动匹配，文件只留在你的设备上。'
-      : supports
-        ? '授权一次即可长期使用，之后自动扫描新增歌曲。所有文件都留在你的电脑上，不会上传。'
-        : '当前浏览器不支持记住文件夹（建议使用 Chrome / Edge），每次访问需重新选择文件。'}</p>
-    <button class="btn">${icon('folder')}${mobile ? '选择音乐文件' : '选择音乐文件夹'}</button>`;
+  d.innerHTML = `${icon('folder')}<b>选择你的音乐文件夹</b>
+    <p>${supports ? '授权一次即可长期使用，之后自动扫描新增歌曲。所有文件都留在你的电脑上，不会上传。' : '当前浏览器不支持记住文件夹（建议使用 Chrome / Edge），每次访问需重新选择文件夹。'}</p>
+    <button class="btn">${icon('folder')}选择音乐文件夹</button>`;
   d.querySelector('button').addEventListener('click', pickFolder);
   return d;
 }
@@ -305,18 +299,14 @@ function emptySource() {
 // 上次授权的文件夹还在、只是权限过期（浏览器重启后 FSA 授权默认会话级有效）：
 // 提供一键重连恢复原句柄，而不是误导性的「重新选择文件夹」
 function reconnectSource() {
-  const mobile = isMobile();
   const n = scanner.pendingRootCount();
   const d = document.createElement('div');
   d.className = 'empty card';
   d.style.cssText = 'padding:48px 24px;margin-top:18px';
-  d.innerHTML = `${icon('folder')}<b>${mobile ? '重新选择音乐文件' : '音乐文件夹需要重新授权'}</b>
-    <p>${mobile
-      ? `手机端不支持记住文件夹，媒体库里已索引 ${tracks.length} 首。请重新选中本地音乐文件以恢复扫描，源文件不会改动。`
-      : `检测到之前添加的文件夹${n > 1 ? `（共 ${n} 个）` : ''}，媒体库里已索引 ${tracks.length} 首。点击确认一次访问权限即可恢复，<b>无需重新选择文件夹</b>。`}</p>
-    <button class="btn">${icon(mobile ? 'folder' : 'refresh')}${mobile ? '选择音乐文件' : '一键重新连接'}</button>`;
+  d.innerHTML = `${icon('folder')}<b>音乐文件夹需要重新授权</b>
+    <p>检测到之前添加的文件夹${n > 1 ? `（共 ${n} 个）` : ''}，媒体库里已索引 ${tracks.length} 首。点击确认一次访问权限即可恢复，<b>无需重新选择文件夹</b>。</p>
+    <button class="btn">${icon('refresh')}一键重新连接</button>`;
   d.querySelector('button').addEventListener('click', async () => {
-    if (mobile) { await pickFolder(); return; }
     const ok = await scanner.authorizeSavedHandle();
     if (ok) { reconnectNeeded = false; await rescanAndRefresh(true); }
     else if (scanner.pendingRootCount()) toast('已授权一个文件夹，请继续授权剩余的');
@@ -1207,8 +1197,7 @@ function eqPresetOf(gains) {
 function renderSettings() {
   contentEl.innerHTML = '';
   const p = prefs();
-  const mobile = isMobile();
-  const supportsFSA = 'showDirectoryPicker' in window && !mobile;
+  const supportsFSA = 'showDirectoryPicker' in window;
   // 多文件夹列表（主文件夹不可移除，只能更换）
   const rootsRows = scanner.state.roots.map(r => `
       <div class="set-row">
@@ -1239,13 +1228,13 @@ function renderSettings() {
         <span class="icon-btn" style="cursor:default">${icon('folder')}</span>
         <div class="lab"><b id="folderName">${esc(scanner.state.name || '未选择')}</b><span id="folderStats">${scanner.hasSource() ? `${tracks.length} 首歌曲 · 来源：${scanner.state.mode === 'fsa' ? '已记住的文件夹' : '本次会话文件'}` : '尚未选择音乐文件夹'}</span></div>
         <div style="display:flex;gap:8px">
-          <button class="btn small" id="btnPick">${icon('folder')}${scanner.hasSource() ? (mobile ? '更换文件' : '更换') : (mobile ? '选择文件' : '选择文件夹')}</button>
+          <button class="btn small" id="btnPick">${icon('folder')}${scanner.hasSource() ? '更换' : '选择文件夹'}</button>
           <button class="btn ghost small" id="btnRescan" ${scanner.hasSource() ? '' : 'disabled style="opacity:.5"'}>${icon('refresh')}重新扫描</button>
         </div>
       </div>
       ${rootsRows}
       ${supportsFSA && scanner.hasSource() ? `<div class="set-row"><div class="lab"><b>附加音乐文件夹</b><span>把更多文件夹合并进同一媒体库</span></div><button class="btn small" id="btnAddRoot">${icon('plus')}添加</button></div>` : ''}
-      ${supportsFSA ? '' : `<div class="set-row"><div class="lab"><span>${mobile ? '手机端不支持直接选文件夹：一次选中当前目录的歌曲（长按文件可多选），不同目录可分多次添加、自动累加；刷新后需重新选择，文件仍只保存在本机。' : '当前浏览器不支持文件夹句柄记忆（建议 Chrome / Edge），将使用文件选择方式，刷新后需重新选择。'}</span></div></div>`}
+      ${supportsFSA ? '' : `<div class="set-row"><div class="lab"><span>当前浏览器不支持文件夹句柄记忆（建议 Chrome / Edge），将使用文件选择方式，刷新后需重新选择。</span></div></div>`}
     </div>
 
     <h2>播放</h2>
@@ -1472,51 +1461,40 @@ export function setInstallPrompt(p) {
 }
 export function setReconnectNeeded(v) { reconnectNeeded = v; }
 
-// ---------- 文件夹 / 文件选择与扫描 ----------
+// ---------- 文件夹选择与扫描 ----------
 async function pickFolder() {
-  // 安卓（含安装到桌面的 PWA）没有 FSA 目录选择器，webkitdirectory 也不可用。
-  // 只有桌面浏览器且未安装成独立窗口时，才尝试“记住文件夹”。
-  const canUseFsa = !isMobile() && !isStandalone() && 'showDirectoryPicker' in window;
-  if (canUseFsa) {
+  if ('showDirectoryPicker' in window) {
     try {
       const h = await showDirectoryPicker({ mode: 'read', id: 'music' });
       await scanner.setFsaRoot(h);
       await rescanAndRefresh(true);
-      return;
     } catch (e) {
       if (e && e.name === 'AbortError') return;
-      console.warn('目录选择失败，改用多文件选择', e);
+      console.warn('目录选择失败，尝试文件方式', e);
+      pickFiles();
     }
+  } else {
+    pickFiles();
   }
-  pickFiles();
 }
 
 function pickFiles() {
   const inp = document.createElement('input');
   inp.type = 'file';
   inp.multiple = true;
-  inp.accept = 'audio/*,.lrc,.krc';
-  // 不要用 display:none：部分安卓 PWA / WebView 不会为不可见 input 弹出文件选择器。
-  inp.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;z-index:-1';
+  if ('webkitdirectory' in inp) inp.webkitdirectory = true;
+  else inp.accept = 'audio/*,.lrc,.krc';
+  inp.style.display = 'none';
   document.body.appendChild(inp);
-  let cleaned = false;
-  const cleanup = () => {
-    if (cleaned) return;
-    cleaned = true;
-    setTimeout(() => inp.remove(), 0);
-  };
+  const cleanup = () => setTimeout(() => inp.remove(), 0);
   inp.addEventListener('change', async () => {
-    const files = inp.files ? [...inp.files] : [];
+    if (!inp.files || !inp.files.length) return;
+    const files = [...inp.files];
     cleanup();
-    if (!files.length) return;
-    // 安卓一次只能选一个目录：已有会话文件就追加，避免后一次覆盖前一次
-    const append = scanner.state.mode === 'files' && scanner.state.files.size > 0;
-    if (append) scanner.addFiles(files); else scanner.setFiles(files);
+    scanner.setFiles(files);
     await rescanAndRefresh(true);
   });
   inp.addEventListener('cancel', cleanup);
-  // 用户切回页面却没选文件时也收尾（留 1s 给 change 事件，避免先删掉 input）
-  window.addEventListener('focus', () => setTimeout(cleanup, 1000), { once: true });
   inp.click();
 }
 

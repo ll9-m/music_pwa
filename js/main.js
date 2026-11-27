@@ -7,7 +7,6 @@ import * as np from './np.js';
 import * as player from './player.js';
 import * as eq from './eq.js';
 import { toast, closeMenu } from './ui.js';
-import { initLayout } from './layout.js';
 
 // preload='metadata'：只取时长/标签，不把整首歌缓冲进内存
 const audio = new Audio();
@@ -18,10 +17,6 @@ document.body.appendChild(audio);
 // 用 setTimeout 而不是 requestIdleCallback：后者在后台标签 / 无渲染环境可能被无限推迟，
 // 会导致「恢复音乐文件夹」这条关键路径永远不执行。
 function defer(fn, ms = 120) { return setTimeout(fn, ms); }
-
-let booted = false;
-// 按窗口宽度切换布局模式；断点变化时重绘当前视图，文案与按钮也随之切换。
-initLayout(() => { if (booted) views.render(); });
 
 async function boot() {
   loadPrefs();
@@ -55,7 +50,6 @@ async function boot() {
     views.setReconnectNeeded(true);
   }
   views.render();
-  booted = true;
 
   bindShortcuts();
   bindInstall();
