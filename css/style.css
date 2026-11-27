@@ -853,7 +853,34 @@ input[type="range"].seek { height: 4px; }
     transform: translateY(calc(100% + 80px));
   }
   .queue-drawer.open { transform: none; }
+
+  /* 触控友好：更大的点击区域，输入框 16px 避免 iOS 自动缩放 */
+  #appHeader { padding: 10px 14px; padding-top: calc(10px + env(safe-area-inset-top, 0px)); }
+  #view { padding-left: 14px; padding-right: 14px; }
+  .btn, .icon-btn, .nav button { min-height: 42px; }
+  .btn.small, .icon-btn.small { min-height: 36px; }
+  .btn { padding: 10px 18px; }
+  .empty { padding: 34px 16px !important; }
+  .empty .btn { width: 100%; max-width: 320px; }
+  input, select, textarea, .search-wrap input { font-size: 16px; }
+  .view-head h2 { flex: 0 0 auto; }
+  .search-wrap { flex: 1 1 auto; min-width: 0; padding: 9px 12px; }
+  .set-row { align-items: flex-start; }
+  .set-row > div[style*="display:flex"] { flex-wrap: wrap; }
+  .menu { min-width: 0; width: max-content; max-width: calc(100vw - 20px); }
+  .menu button { padding: 11px 12px; }
+  dialog { width: calc(100vw - 24px); }
+  .dlg-actions .btn { flex: 1; }
+  #np { padding-left: 14px; padding-right: 14px; }
+  .np-controls, .np-extra { width: 100%; }
+  .np-controls { gap: 10px; }
+  .trow { padding: 8px 6px; gap: 6px; }
+  .trow .t-act { opacity: 1; }
 }
+
+/* JS 按窗口宽度写入 data-layout，让交互逻辑与视觉断点保持一致 */
+html[data-layout="mobile"] .desktop-only { display: none !important; }
+html[data-layout="desktop"] .mobile-only { display: none !important; }
 
 /* 超宽屏：内容不过度拉伸 */
 @media (min-width: 1800px) {
