@@ -626,8 +626,11 @@ body.np-open #app, body.np-open #playbar { visibility: hidden; }
   opacity: .42; transition: background .6s, opacity .3s;
 }
 html[data-theme="dark"] .np-bg::before { opacity: .34; }
-/* 玻璃主题：封面主色留在画面上当氛围光源，但别把线框海面糊掉 */
-html[data-theme="glass"] .np-bg::before { opacity: .26; }
+/* 玻璃主题：不再在画面上盖色雾，海面原色直出 */
+html[data-theme="glass"] .np-bg::before { opacity: 0; }
+
+/* 全屏页打开时放开暗角：整片海面从中间到边缘都能看见，不再被压成黑边 */
+body.np-open #ambientVeil { opacity: .35; transition: opacity .3s ease; }
 
 .np-sheet {
   position: relative; height: 100dvh;
