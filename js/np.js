@@ -12,6 +12,8 @@ let els = {};        // 容器元素
 let R = {};          // 缓存的 DOM 引用（避免每帧 querySelector）
 let draggingSeek = false;
 let lrc = [], lrcActive = -1, lrcLines = [];
+let lrcRaf = 0;        // 歌词逐行填充的驱动帧
+let scrollRaf = 0;     // 歌词自定义缓动滚动
 let vizRaf = 0;
 let vizAccent = '';
 let tint = null;
@@ -258,6 +260,13 @@ function buildNP() {
   bindSeek(np.querySelector('#seek'));
   bindVol(np.querySelector('#vol'));
 
+  // 手动滚歌词时立刻停掉自动缓动，不然会跟用户抢
+  const lyrBox = np.querySelector('.np-lyrics');
+  lyrBox.addEventListener('wheel', cancelScroll, { passive: true });
+  lyrBox.addEventListener('touchstart', cancelScroll, { passive: true });
+  // 窗口尺寸变了要重算歌词上下留白，否则首尾行又贴边
+  addEventListener('resize', () => { if (isNPOpen()) fitLyricPadding(); }, { passive: true });
+
   // 下滑关闭
   let sy = 0, dy = 0, tracking = false;
   const sheet = np.querySelector('.np-sheet');
@@ -292,6 +301,8 @@ export function openNP() {
   document.querySelectorAll('.c-lyrics').forEach(b => b.classList.toggle('active', on));
   updateTime(true);
   updateVizLoop();
+  fitLyricPadding();
+  ensureLrcLoop();
 }
 export function closeNP() {
   els.np.classList.remove('open');
@@ -299,6 +310,8 @@ export function closeNP() {
   document.body.style.overflow = '';
   if (queueOpen) toggleQueue(false);
   updateVizLoop();
+  if (lrcRaf) { cancelAnimationFrame(lrcRaf); lrcRaf = 0; }
+  cancelScroll();
 }
 export function toggleNP() {
   if (els.np.classList.contains('open')) closeNP();
@@ -404,6 +417,7 @@ function updateTime(force = false) {
       R.npTDur.textContent = fmtTime(dur);
     }
     syncLyrics(cur);
+    ensureLrcLoop();
   }
 }
 
@@ -433,22 +447,109 @@ async function loadLyrics() {
     return d;
   });
   box.appendChild(frag);
+  fitLyricPadding();
   syncLyrics(player.currentTime(), true);
+  ensureLrcLoop();
+}
+
+function cancelScroll() {
+  if (scrollRaf) cancelAnimationFrame(scrollRaf);
+  scrollRaf = 0;
+}
+
+// 自己缓动滚动：浏览器原生 smooth 的时长是固定的，跨几十行时会显得又慢又飘
+function scrollLyricsTo(top) {
+  const box = R.npLyrics;
+  cancelScroll();
+  const from = box.scrollTop;
+  const dist = top - from;
+  if (Math.abs(dist) < 1) return;
+  const dur = Math.min(560, 200 + Math.abs(dist) * 0.45);
+  const t0 = performance.now();
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / dur);
+    const e = 1 - Math.pow(1 - k, 3);       // easeOutCubic
+    box.scrollTop = from + dist * e;
+    scrollRaf = k < 1 ? requestAnimationFrame(step) : 0;
+  };
+  scrollRaf = requestAnimationFrame(step);
+}
+
+// 首句/末句也要能滚到中间：内容超出可视高度时补上下留白（短歌词则保持居中，不产生滚动）
+function fitLyricPadding() {
+  const box = R.npLyrics;
+  if (!box) return;
+  box.style.paddingTop = '';
+  box.style.paddingBottom = '';
+  box.classList.remove('long');
+  if (box.scrollHeight > box.clientHeight + 4) {
+    box.classList.add('long');
+    const pad = Math.round(box.clientHeight * 0.47);
+    box.style.paddingTop = `${pad}px`;
+    box.style.paddingBottom = `${pad}px`;
+  }
 }
 
 function syncLyrics(t, force = false) {
   if (!lrc.length || !lrcLines.length) return;
   const i = activeLine(lrc, t);
   if (i === lrcActive && !force) return;
-  if (lrcActive >= 0 && lrcLines[lrcActive]) lrcLines[lrcActive].classList.remove('active');
-  lrcActive = i;
-  if (i >= 0 && lrcLines[i]) {
-    lrcLines[i].classList.add('active');
-    const box = R.npLyrics;
-    const el = lrcLines[i];
-    const target = el.offsetTop - box.clientHeight / 2 + el.clientHeight / 2;
-    box.scrollTo({ top: Math.max(0, target), behavior: force ? 'auto' : 'smooth' });
+
+  if (lrcActive >= 0 && lrcLines[lrcActive]) {
+    lrcLines[lrcActive].classList.remove('active');
+    lrcLines[lrcActive].style.setProperty('--lp', '0%');
   }
+  lrcActive = i;
+
+  // 相邻两行稍亮，视线有落脚点；更远的行复原
+  for (const n of R.npLyrics.querySelectorAll('.lrc-line.near')) n.classList.remove('near');
+
+  if (i >= 0 && lrcLines[i]) {
+    const el = lrcLines[i];
+    el.classList.add('active');
+    el.style.setProperty('--lp', '0%');
+    for (const d of [-1, 1]) {
+      const n = lrcLines[i + d];
+      if (n) n.classList.add('near');
+    }
+    const box = R.npLyrics;
+    // 用矩形差值算目标位置：offsetTop 依赖 offsetParent，换布局就会偏
+    const er = el.getBoundingClientRect();
+    const br = box.getBoundingClientRect();
+    const delta = (er.top - br.top) - (br.height - er.height) / 2;
+    const target = Math.max(0, box.scrollTop + delta);
+    if (force) { cancelScroll(); box.scrollTop = target; }
+    else scrollLyricsTo(target);
+  }
+}
+
+// 逐行卡拉 OK 填充：把当前行的时间进度写进 --lp（CSS 用它推进文字渐变）
+function paintLrcProgress(t) {
+  const i = lrcActive;
+  const el = i >= 0 ? lrcLines[i] : null;
+  if (!el) return;
+  const start = lrc[i].t;
+  const next = lrc[i + 1];
+  // 句与句之间常有几秒空白：跨度上限压到 6s，避免填充慢到看不出来
+  const span = next ? Math.min(6, Math.max(0.35, next.t - start)) : 4;
+  const p = Math.min(1, Math.max(0, (t - start) / span));
+  const pct = Math.round(p * 1000) / 10;
+  if (el.__lp === pct) return;            // 变化太小就不写样式，省重排
+  el.__lp = pct;
+  el.style.setProperty('--lp', `${pct}%`);
+}
+
+function lrcLoop() {
+  lrcRaf = 0;
+  if (!isNPOpen() || !lrc.length || !lrcLines.length) return;
+  const t = player.currentTime();
+  syncLyrics(t);
+  paintLrcProgress(t);
+  if (player.isPlaying()) lrcRaf = requestAnimationFrame(lrcLoop);
+}
+
+function ensureLrcLoop() {
+  if (!lrcRaf && isNPOpen() && lrc.length) lrcRaf = requestAnimationFrame(lrcLoop);
 }
 
 // ---------- 频谱 ----------

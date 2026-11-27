@@ -103,8 +103,9 @@ function heightField(mode, x, z, t) {
       + snoise3(x / 9, z / 9, t / 5) * 0.5;
   }
   if (mode === 2) {
+    // 山脊模式线最密，抬高会糊成一张网，振幅压一点给歌词留空间
     const n = 1 - Math.abs(snoise3(x / 20, z / 20, t / 10));
-    return n * n * 9 - 2;
+    return n * n * 6.4 - 2;
   }
   if (mode === 3) {
     return 1.6 * Math.sin(x * 0.22 + t * 1.1)
