@@ -8,6 +8,7 @@ import * as art from './art.js';
 import * as eq from './eq.js';
 import { BANDS } from './eq.js';
 import { isMobile, isStandalone } from './layout.js';
+import { BACKUP_APP, BACKUP_SCHEMA, trackIdOf, metaKeyOf, buildBackup, parseBackup } from './backup.js';
 
 export const APP_VERSION = '1.1.0';
 
@@ -27,7 +28,12 @@ export const allTracks = () => tracks;
 export async function loadFromDB() {
   tracks = await db.getAllTracks();
   byRel.clear();
-  for (const t of tracks) byRel.set(t.rel, t);
+  const missing = [];
+  for (const t of tracks) {
+    if (!t.id) { t.id = trackIdOf(t); missing.push(t); }
+    byRel.set(t.rel, t);
+  }
+  if (missing.length) await db.bulkPutTracks(missing);
   await loadPlaylists();
 }
 
@@ -1271,7 +1277,7 @@ function renderSettings() {
       <div class="set-row"><div class="lab"><b>存储占用</b><span id="storageInfo">计算中…</span></div></div>
       <div class="set-row" id="rowInstall" hidden><div class="lab"><b>安装应用</b><span>像原生应用一样从桌面 / 主屏启动</span></div><button class="btn small" id="btnInstall">${icon('download')}安装</button></div>
       <div class="set-row"><div class="lab"><b>检查更新</b><span>发现新版本后自动下载并刷新页面</span></div><button class="btn ghost small" id="btnUpdate">${icon('refresh')}检查</button></div>
-      <div class="set-row"><div class="lab"><b>导出备份</b><span>播放列表、喜欢与播放统计保存为 JSON 文件</span></div><button class="btn ghost small" id="btnExport">${icon('download')}导出</button></div>
+      <div class="set-row"><div class="lab"><b>导出备份</b><span>播放列表、喜欢与播放统计保存为跨设备通用 JSON（格式 v${BACKUP_SCHEMA}）</span></div><button class="btn ghost small" id="btnExport">${icon('download')}导出</button></div>
       <div class="set-row"><div class="lab"><b>恢复备份</b><span>从备份 JSON 合并恢复（不删除现有数据）</span></div><button class="btn ghost small" id="btnImport">${icon('upload')}导入</button></div>
       <div class="set-row"><div class="lab"><b>清除播放统计</b><span>重置播放次数与最近播放</span></div><button class="btn ghost small" id="btnClearStats">清除</button></div>
       <div class="set-row"><div class="lab"><b>清空媒体库</b><span>删除所有索引与封面缓存（源文件不受影响）</span></div><button class="btn ghost-danger small" id="btnWipe">清空</button></div>
@@ -1348,27 +1354,22 @@ function renderSettings() {
       sel.value = eqPresetOf(prefs().eqGains);
     });
   });
-  // 备份导出/导入
+  // 备份导出/导入（main 与 Android 分支共用 schema v2）
   wrap.querySelector('#btnExport').addEventListener('click', async () => {
-    const data = {
-      app: 'local-music-pwa',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      prefs: prefs(),
+    const data = buildBackup({
+      prefsData: prefs(),
       playlists: await db.getPlaylists(),
       listenMs: player.getListenMs(),
-      tracks: tracks.map(t => ({
-        rel: t.rel, liked: !!t.liked, likedAt: t.likedAt || undefined,
-        playCount: t.playCount || 0, lastPlayed: t.lastPlayed || undefined, addedAt: t.addedAt || undefined,
-      })),
-    };
+      tracks,
+      resolveId: (rel) => byRel.get(rel)?.id || null,
+    });
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `music-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    toast('备份已导出');
+    toast(`备份已导出（格式 v${BACKUP_SCHEMA}）`);
   });
   wrap.querySelector('#btnImport').addEventListener('click', () => {
     const inp = document.createElement('input');
@@ -1378,25 +1379,43 @@ function renderSettings() {
       const f = inp.files && inp.files[0];
       if (!f) return;
       let data;
-      try { data = JSON.parse(await f.text()); } catch { toast('文件不是有效的 JSON'); return; }
+      try { data = parseBackup(await f.text()); }
+      catch (e) { toast(String(e && e.message || e)); return; }
       const pls = Array.isArray(data.playlists) ? data.playlists : [];
       const bts = Array.isArray(data.tracks) ? data.tracks : [];
-      if (data.app !== 'local-music-pwa') { toast('不是本应用导出的备份文件'); return; }
-      if (!(await confirmDialog('导入备份', `包含 ${pls.length} 个播放列表与 ${bts.length} 首歌的喜欢/播放记录。将合并进当前媒体库（同名条目取更完整的值）。`, '导入'))) return;
+      if (!(await confirmDialog('导入备份', `格式 v${data.version} · ${pls.length} 个播放列表 · ${bts.length} 首歌的喜欢/播放记录。将按稳定曲目 ID 合并进当前媒体库。`, '导入'))) return;
+
+      const idToTrack = new Map(tracks.filter(t => t.id).map(t => [String(t.id), t]));
+      const metaToTrack = new Map(tracks.filter(t => t.title || t.artist).map(t => [metaKeyOf(t), t]));
+      const idToRel = new Map(tracks.filter(t => t.id).map(t => [String(t.id), t.rel]));
+
       for (const pl of pls) {
-        if (pl && pl.id && Array.isArray(pl.rels)) {
-          await db.putPlaylist({ id: String(pl.id), name: String(pl.name || '未命名'), rels: pl.rels.map(String), created: pl.created || Date.now() });
+        if (!pl || !pl.id) continue;
+        const rels = [];
+        for (const tid of (Array.isArray(pl.trackIds) ? pl.trackIds : [])) {
+          const rel = idToRel.get(String(tid));
+          if (rel && !rels.includes(rel)) rels.push(rel);
         }
+        for (const r of (Array.isArray(pl.rels) ? pl.rels : [])) {
+          if (byRel.has(String(r)) && !rels.includes(String(r))) rels.push(String(r));
+        }
+        await db.putPlaylist({ id: String(pl.id), name: String(pl.name || '未命名'), rels, created: pl.created || Date.now(), trackIds: rels.map(r => byRel.get(r)?.id).filter(Boolean) });
       }
+
       let applied = 0;
       for (const b of bts) {
-        const t = byRel.get(b.rel);
+        if (!b) continue;
+        const t = (b.id && idToTrack.get(String(b.id)))
+          || (b.rel && byRel.get(String(b.rel)))
+          || ((b.title || b.artist) && metaToTrack.get(metaKeyOf(b)))
+          || null;
         if (!t) continue;
         if (b.liked) { t.liked = true; if (b.likedAt && !t.likedAt) t.likedAt = b.likedAt; }
         t.playCount = Math.max(t.playCount || 0, b.playCount || 0);
         const lp = Math.max(t.lastPlayed || 0, b.lastPlayed || 0);
         t.lastPlayed = lp || undefined;
         if (b.addedAt && (t.addedAt == null || b.addedAt < t.addedAt)) t.addedAt = b.addedAt;
+        if (!t.id) t.id = trackIdOf(t);
         applied++;
       }
       if (applied) await db.bulkPutTracks([...byRel.values()]);

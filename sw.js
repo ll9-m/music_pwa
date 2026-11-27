@@ -7,8 +7,9 @@
 // v13 是修复失效文件夹句柄的 queryPermission 挂起导致启动卡死，
 // v14 是手机端布局判定与多文件选择修复，
 // v15 是安卓 PWA 独立窗口文件选择器修复（不再用 display:none / webkitdirectory），
-// v16 是安卓分多次选文件时自动累加，不再互相覆盖）。
-const CACHE = 'local-music-pwa-v16';
+// v16 是安卓分多次选文件时自动累加，不再互相覆盖，
+// v17 引入跨设备统一备份 schema v2 与稳定 trackId）。
+const CACHE = 'local-music-pwa-v17';
 const ASSETS = [
   './',
   './index.html',
@@ -16,6 +17,7 @@ const ASSETS = [
   './css/style.css',
   './js/main.js',
   './js/layout.js',
+  './js/backup.js',
   './js/db.js',
   './js/prefs.js',
   './js/ui.js',
