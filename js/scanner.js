@@ -370,6 +370,15 @@ export async function getLrcText(rel) {
 }
 
 // ---------- 启动恢复 ----------
+// Edge/Chrome 在重启后遇到失效的 File System Access 句柄时，queryPermission 可能永久挂起。
+// 必须给它加超时，否则整个启动流程停在恢复授权这一步，页面只剩静态骨架。
+function withTimeout(promise, ms, fallback) {
+  return Promise.race([
+    Promise.resolve(promise).catch(() => fallback),
+    new Promise((resolve) => setTimeout(() => resolve(fallback), ms)),
+  ]);
+}
+
 export async function restoreSavedRoot() {
   try {
     const recs = await db.getAllHandles();
@@ -378,7 +387,7 @@ export async function restoreSavedRoot() {
     for (const rec of recs) {
       const h = rec && rec.handle;
       if (!h || typeof h.queryPermission !== 'function') continue;
-      const perm = await h.queryPermission({ mode: 'read' });
+      const perm = await withTimeout(h.queryPermission({ mode: 'read' }), 2000, 'prompt');
       if (perm === 'granted') {
         const name = h.name || (rec.key === 'musicDir' ? '音乐文件夹' : '附加文件夹');
         if (rec.key === 'musicDir') state.roots.unshift({ key: rec.key, handle: h, name });
@@ -403,7 +412,7 @@ export async function authorizeSavedHandle() {
   const pending = state.savedHandles || [];
   if (!pending.length) return false;
   const rec = pending[0];
-  const perm = await rec.handle.requestPermission({ mode: 'read' });
+  const perm = await withTimeout(rec.handle.requestPermission({ mode: 'read' }), 10000, 'denied');
   if (perm !== 'granted') return false;
   state.roots.push({ key: rec.key, handle: rec.handle, name: rec.handle.name || '附加文件夹' });
   state.savedHandles = pending.slice(1);
