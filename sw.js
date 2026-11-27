@@ -9,8 +9,9 @@
 // v15 是安卓 PWA 独立窗口文件选择器修复（不再用 display:none / webkitdirectory），
 // v16 是安卓分多次选文件时自动累加，不再互相覆盖，
 // v17 引入跨设备统一备份 schema v2 与稳定 trackId，
-// v18 加入 Capacitor 原生桥接与 SAF 目录选择器脚手架）。
-const CACHE = 'local-music-pwa-v18';
+// v18 加入 Capacitor 原生桥接与 SAF 目录选择器脚手架，
+// v19 SAF 支持递归列文件与读取文件，原生环境直接导入目录歌曲）。
+const CACHE = 'local-music-pwa-v19';
 const ASSETS = [
   './',
   './index.html',

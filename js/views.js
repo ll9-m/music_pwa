@@ -9,6 +9,7 @@ import * as eq from './eq.js';
 import { BANDS } from './eq.js';
 import { isMobile, isStandalone } from './layout.js';
 import { BACKUP_APP, BACKUP_SCHEMA, trackIdOf, metaKeyOf, buildBackup, parseBackup } from './backup.js';
+import { isNative, pickNativeDirectory, listNativeFiles, readNativeFile, base64ToFile } from './native.js';
 
 export const APP_VERSION = '1.1.0';
 
@@ -1493,6 +1494,29 @@ export function setReconnectNeeded(v) { reconnectNeeded = v; }
 
 // ---------- 文件夹 / 文件选择与扫描 ----------
 async function pickFolder() {
+  // Android 原生 APK：用 SAF 选目录，插件递归列出并读取歌曲文件。
+  if (isNative()) {
+    try {
+      const dir = await pickNativeDirectory();
+      toast(`正在读取「${dir.name || '音乐文件夹'}」…`);
+      const infos = await listNativeFiles(dir.uri);
+      if (!infos.length) { toast('该文件夹没有支持的音频文件'); return; }
+      const files = [];
+      for (let i = 0; i < infos.length; i++) {
+        const info = infos[i];
+        const r = await readNativeFile(info.uri);
+        // 加一层根名，沿用 scanner.setFiles 去掉首段的逻辑，保留子目录结构
+        files.push(base64ToFile(r.base64, info.name, info.mime, info.modified, `__saf__/${info.path || info.name}`));
+        if (i % 10 === 9) await new Promise(resolve => setTimeout(resolve, 0));
+      }
+      scanner.setFiles(files);
+      await rescanAndRefresh(true);
+      return;
+    } catch (e) {
+      if (/cancel/i.test(String(e && e.message || e))) return;
+      console.warn('原生目录导入失败，改用文件选择', e);
+    }
+  }
   // 安卓（含安装到桌面的 PWA）没有 FSA 目录选择器，webkitdirectory 也不可用。
   // 只有桌面浏览器且未安装成独立窗口时，才尝试“记住文件夹”。
   const canUseFsa = !isMobile() && !isStandalone() && 'showDirectoryPicker' in window;
