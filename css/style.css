@@ -111,27 +111,18 @@ html[data-theme="glass"] {
   --shadow-sm: 0 1px 2px rgba(31,41,80,.10);
   --playbar-bg: rgba(255,255,255,.58);
   --range-track: rgba(23,29,43,.16);
-  --glass-blur: blur(24px) saturate(1.5);
+  --glass-blur: blur(30px) saturate(185%) brightness(1.06);
   color-scheme: light;
 }
 
-/* 液态玻璃氛围层（低强度，不干扰内容） */
-html[data-theme="glass"] body::before {
-  content: "";
-  position: fixed; inset: -15%;
-  z-index: -1; pointer-events: none;
-  background:
-    radial-gradient(38vmax 38vmax at 10% 6%,  rgba(150,178,232,.55), transparent 62%),
-    radial-gradient(34vmax 34vmax at 90% 14%, rgba(226,176,196,.42), transparent 60%),
-    radial-gradient(42vmax 42vmax at 78% 90%, rgba(150,206,190,.42), transparent 62%),
-    radial-gradient(36vmax 36vmax at 14% 92%, rgba(226,198,150,.36), transparent 58%),
-    linear-gradient(160deg, #e3e9f2, #cfd8e8);
-  animation: blobs 26s ease-in-out infinite alternate;
+/* 液态玻璃背景：由 ambient.js 用 Canvas 函数实时绘制，随音频节奏起伏 */
+#ambientCanvas {
+  position: fixed; inset: 0; z-index: -1;
+  pointer-events: none; display: block;
 }
-@keyframes blobs {
-  0%   { transform: scale(1) translateY(0); }
-  100% { transform: scale(1.06) translateY(-1.5%); }
-}
+html[data-theme="glass"] body::before { display: none; }
+
+/* 真正的玻璃面板：半透明渐变 + 背景模糊 + 内高光 + 外阴影 */
 html[data-theme="glass"] #sidebar,
 html[data-theme="glass"] #playbar,
 html[data-theme="glass"] #appHeader,
@@ -140,9 +131,31 @@ html[data-theme="glass"] .menu,
 html[data-theme="glass"] dialog,
 html[data-theme="glass"] .queue-drawer,
 html[data-theme="glass"] .np-sheet {
+  background: linear-gradient(135deg, rgba(255,255,255,.56), rgba(255,255,255,.26));
+  border: 1px solid rgba(255,255,255,.62);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.82),
+    inset 0 -1px 0 rgba(255,255,255,.24),
+    0 18px 50px -28px rgba(25,35,65,.55);
 }
+html[data-theme="glass"] .card:hover,
+html[data-theme="glass"] .plcard:hover {
+  background: linear-gradient(135deg, rgba(255,255,255,.68), rgba(255,255,255,.34));
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.9),
+    inset 0 -1px 0 rgba(255,255,255,.3),
+    0 24px 60px -28px rgba(25,35,65,.6);
+}
+html[data-theme="glass"] .btn {
+  background: rgba(255,255,255,.22);
+  color: var(--text);
+  border: 1px solid rgba(255,255,255,.55);
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
+  backdrop-filter: blur(10px) saturate(150%);
+}
+html[data-theme="glass"] .btn:hover { background: rgba(255,255,255,.38); }
 
 /* ---------------- 布局骨架 ---------------- */
 :root { --rail: 238px; --playbar-h: 76px; }

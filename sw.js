@@ -7,14 +7,16 @@
 // v13 是修复失效文件夹句柄的 queryPermission 挂起导致启动卡死，
 // v14 是手机端布局判定与多文件选择修复，
 // v15/v16 的手机端修复已移到 Android 分支；main 专注桌面端，从 v17 起移除移动判定代码，
-// v18 引入跨设备统一备份 schema v2 与稳定 trackId）。
-const CACHE = 'local-music-pwa-v18';
+// v18 引入跨设备统一备份 schema v2 与稳定 trackId，
+// v19 液态玻璃改为程序化节奏背景并强化真实玻璃质感）。
+const CACHE = 'local-music-pwa-v19';
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './css/style.css',
   './js/main.js',
+  './js/ambient.js',
   './js/backup.js',
   './js/db.js',
   './js/prefs.js',

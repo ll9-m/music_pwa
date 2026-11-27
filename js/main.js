@@ -7,6 +7,7 @@ import * as np from './np.js';
 import * as player from './player.js';
 import * as eq from './eq.js';
 import { toast, closeMenu } from './ui.js';
+import * as ambient from './ambient.js';
 
 // preload='metadata'：只取时长/标签，不把整首歌缓冲进内存
 const audio = new Audio();
@@ -21,6 +22,7 @@ function defer(fn, ms = 120) { return setTimeout(fn, ms); }
 async function boot() {
   loadPrefs();
   applyTheme(prefs().theme);
+  ambient.syncTheme();
 
   bindFileHandling();
   views.init();
@@ -194,7 +196,7 @@ async function bindDebug() {
       views.render();
       return { tracks: (await db.getAllTracks()).length };
     },
-    scanner, player, views, eq, np, db,
+    scanner, player, views, eq, np, db, ambient,
   };
   const [artMod, metaMod] = await Promise.all([import('./art.js'), import('./metadata.js')]);
   window.__musicDebug.art = artMod;

@@ -17,7 +17,9 @@ export function ensureGraph(audio) {
   if (hooked) { if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => { }); return; }
   if (!audioEl) { audioEl = audio || null; }
   if (!audioEl) return;
-  if (!prefs().eqOn && !prefs().visualizerOn) return;
+  // 液态玻璃主题的动态背景也需要频谱数据来检测节奏起伏
+  const wantsAmbient = document.documentElement.dataset.theme === 'glass';
+  if (!prefs().eqOn && !prefs().visualizerOn && !wantsAmbient) return;
   try {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     source = ctx.createMediaElementSource(audioEl);

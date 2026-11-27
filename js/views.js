@@ -8,6 +8,7 @@ import * as art from './art.js';
 import * as eq from './eq.js';
 import { BANDS } from './eq.js';
 import { BACKUP_APP, BACKUP_SCHEMA, trackIdOf, metaKeyOf, buildBackup, parseBackup } from './backup.js';
+import * as ambient from './ambient.js';
 
 export const APP_VERSION = '1.1.0';
 
@@ -1219,7 +1220,7 @@ function renderSettings() {
     <div class="card set-group">
       <div class="set-row">
         <span class="icon-btn" style="cursor:default">${icon(themeIcon)}</span>
-        <div class="lab"><b>主题</b><span>液态玻璃为毛玻璃质感，深浅色为纯色</span></div>
+        <div class="lab"><b>主题</b><span>液态玻璃为随音乐起伏的程序化光晕与真实毛玻璃，深浅色为纯色</span></div>
         <div class="seg" id="themeSeg">
           <button data-t="light" class="${p.theme === 'light' ? 'active' : ''}">浅色</button>
           <button data-t="dark" class="${p.theme === 'dark' ? 'active' : ''}">深色</button>
@@ -1302,7 +1303,7 @@ function renderSettings() {
     const b = e.target.closest('[data-t]');
     if (!b) return;
     setPref('theme', b.dataset.t);
-    import('./prefs.js').then(m => m.applyTheme(b.dataset.t));
+    import('./prefs.js').then(m => m.applyTheme(b.dataset.t)).then(() => ambient.syncTheme());
     renderContent();
   });
   // 文件夹
