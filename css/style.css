@@ -144,8 +144,7 @@ html[data-theme="glass"] #appHeader,
 html[data-theme="glass"] .card,
 html[data-theme="glass"] .menu,
 html[data-theme="glass"] dialog,
-html[data-theme="glass"] .queue-drawer,
-html[data-theme="glass"] .np-sheet {
+html[data-theme="glass"] .queue-drawer {
   background:
     linear-gradient(158deg, rgba(212,255,240,.16) 0%, rgba(212,255,240,.05) 34%, rgba(212,255,240,0) 62%),
     rgba(7, 24, 20, .56);
@@ -604,16 +603,22 @@ select.input:focus, input.input:focus { border-color: var(--accent); }
   transition: transform .34s cubic-bezier(.32,.72,.25,1), visibility 0s .34s;
   /* 封面/频谱统一宽度：除宽度约束外再受视口高度约束，矮窗口下控件不被裁掉 */
   --np-art: min(64vw, 400px, max(220px, calc(100dvh - 430px)));
+  /* 窄屏下是整页涂底；液态玻璃主题放开，让函数海面透出来 */
+  --np-veil: var(--bg);
 }
+html[data-theme="glass"] #np { --np-veil: transparent; }
+/* 全屏「正在播放」打开时藏起主界面：否则透明背景会把侧栏、列表、播放条一起透出来 */
+body.np-open #app, body.np-open #playbar { visibility: hidden; }
 #np.open { transform: translateY(0); visibility: visible; transition: transform .34s cubic-bezier(.32,.72,.25,1); }
-.np-bg { position: absolute; inset: 0; background: var(--bg); transition: background-color .25s; }
+.np-bg { position: absolute; inset: 0; background: var(--np-veil); transition: background-color .25s; }
 .np-bg::before {
   content: ""; position: absolute; inset: 0;
   background: radial-gradient(120vmax 90vmax at 50% -30%, var(--np-tint, transparent), transparent 58%);
-  opacity: .42; transition: background .6s;
+  opacity: .42; transition: background .6s, opacity .3s;
 }
 html[data-theme="dark"] .np-bg::before { opacity: .34; }
-html[data-theme="glass"] .np-bg::before { opacity: .3; }
+/* 玻璃主题：封面氛围色只做极淡的染色，别把海面糊掉 */
+html[data-theme="glass"] .np-bg::before { opacity: .12; }
 
 .np-sheet {
   position: relative; height: 100dvh;
@@ -696,20 +701,92 @@ html[data-theme="glass"] .np-bg::before { opacity: .3; }
 .lrc-line.active { color: var(--accent); font-weight: 700; font-size: 17px; }
 .lrc-empty { color: var(--text3); text-align: center; font-size: 13.5px; padding: 40px 0; }
 
-/* 窄屏：单列 + 歌词替换封面 */
+/* 窄屏：单列 + 歌词替换封面，整页收进一张卡片里 */
 #np:not(.lyrics-on) .np-lyrics { display: none; }
 @media (max-width: 900px) {
   #np.lyrics-on .np-art-wrap, #np.lyrics-on #viz { display: none; }
-  #np.lyrics-on .np-lyrics { display: block; padding: 6px 8px 34px; max-height: 42dvh; }
+  #np.lyrics-on .np-lyrics { display: block; padding: 6px 8px 26px; max-height: 42dvh; }
   #np.lyrics-on .np-left { margin-top: 0; }
   .np-title { margin-top: 10px; }
+  /* 单列时把整块内容装进一张卡片，避免歌词直接压在海面线框上 */
+  .np-body {
+    width: 100%; max-width: 640px;
+    margin: calc(env(safe-area-inset-top, 0px) + 54px) auto 12px;
+    background: var(--card);
+    border: 1px solid var(--border-soft);
+    border-radius: 24px;
+    box-shadow: var(--shadow);
+    padding: 18px 18px 22px;
+  }
+  html[data-theme="glass"] .np-body {
+    background:
+      linear-gradient(158deg, rgba(212,255,240,.14) 0%, rgba(212,255,240,.04) 36%, rgba(212,255,240,0) 64%),
+      rgba(7, 24, 20, .46);
+    border-color: rgba(150, 240, 212, .26);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    box-shadow:
+      inset 0 1px 0 rgba(214, 255, 242, .26),
+      0 30px 70px -34px rgba(0, 0, 0, .95);
+  }
 }
-/* 宽屏：封面 / 歌词 双栏 */
+/* 宽屏：封面 / 歌词 双栏，各自成卡片，整页居中 */
 @media (min-width: 901px) {
-  #np.lyrics-on .np-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  #np.lyrics-on .np-left { max-width: 460px; }
-  #np.lyrics-on .np-art-wrap { width: min(26vw, 320px); }
-  #np.lyrics-on .np-lyrics { display: block; height: min(62dvh, 560px); }
+  .np-body {
+    width: 100%; max-width: 1120px; margin: 0 auto;
+    gap: clamp(18px, 2.2vw, 30px); align-items: stretch;
+  }
+  #np.lyrics-on .np-body { grid-template-columns: minmax(0, 470px) minmax(0, 560px); justify-content: center; }
+  .np-left, .np-lyrics {
+    background: var(--card);
+    border: 1px solid var(--border-soft);
+    border-radius: 26px;
+    box-shadow: var(--shadow);
+  }
+  /* 两张卡片都撑满可用高度，视觉上更“锚定”，也避免歌词区大片空白玻璃 */
+  .np-left, .np-lyrics { height: 100%; }
+  .np-left { max-width: none; padding: 28px 26px 22px; justify-content: center; }
+  #np.lyrics-on .np-left { max-width: none; }
+  #np.lyrics-on .np-art-wrap { width: min(26vw, 330px); }
+  #np.lyrics-on #viz { width: min(26vw, 330px); margin-top: 14px; }
+  #np.lyrics-on .np-lyrics {
+    display: flex; flex-direction: column; justify-content: safe center;
+    max-height: 100%; margin: 0; padding: 28px 14px;
+  }
+  #np.lyrics-on .np-lyrics .lrc-line { font-size: 16px; padding: 9px 0; max-width: 480px; margin: 0 auto; }
+  #np.lyrics-on .np-lyrics .lrc-line.active { font-size: 19px; }
+}
+
+/* 玻璃主题：两栏卡片换成毛玻璃，歌词压在玻璃上而不是飘在海面上 */
+@media (min-width: 901px) {
+  html[data-theme="glass"] .np-left,
+  html[data-theme="glass"] .np-lyrics {
+    background:
+      linear-gradient(158deg, rgba(212,255,240,.14) 0%, rgba(212,255,240,.04) 36%, rgba(212,255,240,0) 64%),
+      rgba(7, 24, 20, .46);
+    border-color: rgba(150, 240, 212, .26);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    box-shadow:
+      inset 0 1px 0 rgba(214, 255, 242, .26),
+      0 30px 70px -34px rgba(0, 0, 0, .95);
+  }
+  html[data-theme="glass"] .np-top .icon-btn {
+    background: rgba(7, 24, 20, .5);
+    border: 1px solid rgba(150, 240, 212, .2);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+    backdrop-filter: blur(14px) saturate(150%);
+    box-shadow: inset 0 1px 0 rgba(214, 255, 242, .18);
+  }
+  html[data-theme="glass"] .np-top .cap { color: var(--text2); font-size: 11.5px; text-shadow: 0 1px 10px rgba(0, 0, 0, .6); }
+  /* 播放键是页面焦点：给一层同色辉光 */
+  html[data-theme="glass"] .np-controls .play-btn {
+    box-shadow: 0 0 30px -2px rgba(70, 230, 176, .55), inset 0 1px 0 rgba(255, 255, 255, .5);
+  }
+  html[data-theme="glass"] .lrc-line { color: var(--text2); text-shadow: 0 1px 10px rgba(0, 0, 0, .45); }
+  html[data-theme="glass"] .lrc-line.active {
+    color: var(--accent); text-shadow: 0 0 20px rgba(70, 230, 176, .5);
+  }
 }
 
 /* ---------------- 队列面板 ---------------- */

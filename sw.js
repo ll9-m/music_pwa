@@ -9,7 +9,7 @@
 // v15/v16 的手机端修复已移到 Android 分支；main 专注桌面端，从 v17 起移除移动判定代码，
 // v18 引入跨设备统一备份 schema v2 与稳定 trackId，
 // v19 液态玻璃改为程序化节奏背景并强化真实玻璃质感）。
-const CACHE = 'local-music-pwa-v20';
+const CACHE = 'local-music-pwa-v21';
 const ASSETS = [
   './',
   './index.html',

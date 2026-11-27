@@ -284,6 +284,8 @@ function buildNP() {
 
 export function openNP() {
   els.np.classList.add('open');
+  // 全屏页要透出背景画布：先把主界面藏起来，否则会连侧栏/列表一起透出来
+  document.body.classList.add('np-open');
   document.body.style.overflow = 'hidden';
   const on = prefs().lyricsOn;
   els.np.classList.toggle('lyrics-on', on);
@@ -293,6 +295,7 @@ export function openNP() {
 }
 export function closeNP() {
   els.np.classList.remove('open');
+  document.body.classList.remove('np-open');
   document.body.style.overflow = '';
   if (queueOpen) toggleQueue(false);
   updateVizLoop();
