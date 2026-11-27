@@ -88,6 +88,7 @@ export function drawSpectrum(canvas, accent) {
     // 对数取样，低频占比过高时更均衡
     const idx = Math.floor(Math.pow(i / n, 1.6) * data.length * 0.9);
     const v = data[idx] / 255;
+    if (v < 0.02) continue;                 // 没有能量就不画，避免留下一排小点像故障
     const bh = Math.max(2 * dpr, v * canvas.height * 0.92);
     g.globalAlpha = 0.35 + v * 0.65;
     const x = i * bw + bw * 0.18;

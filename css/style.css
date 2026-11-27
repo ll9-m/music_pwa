@@ -629,8 +629,8 @@ html[data-theme="dark"] .np-bg::before { opacity: .34; }
 /* 玻璃主题：不再在画面上盖色雾，海面原色直出 */
 html[data-theme="glass"] .np-bg::before { opacity: 0; }
 
-/* 全屏页打开时放开暗角：整片海面从中间到边缘都能看见，不再被压成黑边 */
-body.np-open #ambientVeil { opacity: .35; transition: opacity .3s ease; }
+/* 全屏页打开时连暗角也不画：整片海面原样可见 */
+body.np-open #ambientVeil { opacity: 0; transition: opacity .3s ease; }
 
 .np-sheet {
   position: relative; height: 100dvh;
@@ -731,15 +731,11 @@ body.np-open #ambientVeil { opacity: .35; transition: opacity .3s ease; }
     padding: 18px 18px 22px;
   }
   html[data-theme="glass"] .np-body {
-    background:
-      linear-gradient(158deg, rgba(212,255,240,.14) 0%, rgba(212,255,240,.04) 36%, rgba(212,255,240,0) 64%),
-      rgba(10, 15, 14, .48);
-    border-color: rgba(150, 240, 212, .26);
-    -webkit-backdrop-filter: var(--glass-blur);
-    backdrop-filter: var(--glass-blur);
-    box-shadow:
-      inset 0 1px 0 rgba(214, 255, 242, .26),
-      0 30px 70px -34px rgba(0, 0, 0, .95);
+    background: none;
+    border-color: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
   }
 }
 /* 宽屏：封面 / 歌词 双栏，各自成卡片，整页居中 */
@@ -773,18 +769,15 @@ body.np-open #ambientVeil { opacity: .35; transition: opacity .3s ease; }
 
 /* 玻璃主题：两栏卡片换成毛玻璃，歌词压在玻璃上而不是飘在海面上 */
 @media (min-width: 901px) {
+  /* 玻璃主题：全屏页不留面板，文字与控件直接浮在场景上 */
   html[data-theme="glass"] .np-left,
   html[data-theme="glass"] .np-lyrics {
-    /* 基底用中性深色：全屏页背景会随封面偏色，卡片再偏绿就会撞色 */
-    background:
-      linear-gradient(158deg, rgba(212,255,240,.14) 0%, rgba(212,255,240,.04) 36%, rgba(212,255,240,0) 64%),
-      rgba(10, 15, 14, .48);
-    border-color: rgba(150, 240, 212, .26);
-    -webkit-backdrop-filter: var(--glass-blur);
-    backdrop-filter: var(--glass-blur);
-    box-shadow:
-      inset 0 1px 0 rgba(214, 255, 242, .26),
-      0 30px 70px -34px rgba(0, 0, 0, .95);
+    background: none;
+    border-color: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+    padding: 0;
   }
   html[data-theme="glass"] .np-top .icon-btn {
     background: rgba(7, 24, 20, .5);
@@ -798,9 +791,52 @@ body.np-open #ambientVeil { opacity: .35; transition: opacity .3s ease; }
   html[data-theme="glass"] .np-controls .play-btn {
     box-shadow: 0 0 30px -2px rgba(70, 230, 176, .55), inset 0 1px 0 rgba(255, 255, 255, .5);
   }
-  html[data-theme="glass"] .lrc-line { color: var(--text2); text-shadow: 0 1px 10px rgba(0, 0, 0, .45); }
+  html[data-theme="glass"] .lrc-line {
+    color: var(--text2);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .9), 0 0 16px rgba(0, 0, 0, .7);
+  }
   html[data-theme="glass"] .lrc-line.active {
-    color: var(--accent); text-shadow: 0 0 20px rgba(70, 230, 176, .5);
+    color: var(--accent);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .9), 0 0 22px rgba(70, 230, 176, .55);
+  }
+  /* 裸文本：标题/艺人/时间靠阴影压住背后的亮线 */
+  html[data-theme="glass"] .np-title {
+    text-shadow: 0 2px 4px rgba(0, 0, 0, .85), 0 0 26px rgba(0, 0, 0, .6);
+  }
+  /* 裸文本没有面板托底：副信息提到 text 一级，靠字号/字重维持层级 */
+  html[data-theme="glass"] .np-artist {
+    color: var(--text);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .9), 0 0 14px rgba(0, 0, 0, .7);
+  }
+  html[data-theme="glass"] .np-album,
+  html[data-theme="glass"] .np-seek time {
+    color: rgba(216, 245, 235, .8);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .9), 0 0 14px rgba(0, 0, 0, .7);
+  }
+  /* 滑块轨道：未播放段用浅色玻璃轨（深色轨在深色场景上等于隐形） */
+  html[data-theme="glass"] .np-seek input[type="range"],
+  html[data-theme="glass"] .np-extra input[type="range"] {
+    background: linear-gradient(to right, var(--accent) var(--p), rgba(206, 250, 238, .34) var(--p));
+    box-shadow: inset 0 0 0 1px rgba(150, 240, 212, .3), 0 2px 6px rgba(0, 0, 0, .55);
+    height: 5px;
+  }
+  html[data-theme="glass"] .np-seek input[type="range"]::-webkit-slider-thumb,
+  html[data-theme="glass"] .np-extra input[type="range"]::-webkit-slider-thumb {
+    box-shadow: 0 0 0 2px rgba(3, 10, 9, .55), 0 0 12px rgba(70, 230, 176, .6);
+  }
+  html[data-theme="glass"] .np-seek time { color: var(--text2); }
+
+  /* 控件给最小可点的底：只是按钮自身的圆底，不是铺满整页的蒙层 */
+  html[data-theme="glass"] .np-controls .icon-btn,
+  html[data-theme="glass"] .np-extra .icon-btn {
+    background: rgba(4, 12, 11, .42);
+    border: 1px solid rgba(150, 240, 212, .16);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+  }
+  html[data-theme="glass"] .np-controls .play-btn {
+    background: var(--ink); color: var(--on-ink);
+    border-color: transparent;
   }
 }
 
