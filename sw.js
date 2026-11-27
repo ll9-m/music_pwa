@@ -5,8 +5,9 @@
 // v8 是多选添加歌曲，v9 是启动重连体验与检查更新修复，v10/v11 是正在播放页布局改版，
 // v12 是修复旧缓存导致线上首屏空白：静态资源改为网络优先，单个资源失败不再让安装整体失败，
 // v13 是修复失效文件夹句柄的 queryPermission 挂起导致启动卡死，
-// v14 是手机端布局判定与多文件选择修复）。
-const CACHE = 'local-music-pwa-v14';
+// v14 是手机端布局判定与多文件选择修复，
+// v15 是安卓 PWA 独立窗口文件选择器修复（不再用 display:none / webkitdirectory））。
+const CACHE = 'local-music-pwa-v15';
 const ASSETS = [
   './',
   './index.html',

@@ -7,7 +7,7 @@ import * as player from './player.js';
 import * as art from './art.js';
 import * as eq from './eq.js';
 import { BANDS } from './eq.js';
-import { isMobile } from './layout.js';
+import { isMobile, isStandalone } from './layout.js';
 
 export const APP_VERSION = '1.1.0';
 
@@ -293,7 +293,7 @@ function emptySource() {
   d.style.cssText = 'padding:48px 24px;margin-top:18px';
   d.innerHTML = `${icon('folder')}<b>${mobile ? '选择你的音乐文件' : '选择你的音乐文件夹'}</b>
     <p>${mobile
-      ? '手机上请一次选中所有歌曲文件（可多选），封面和歌词会自动匹配。文件只留在你的设备上，不会上传。'
+      ? '安卓不支持直接选择文件夹，请一次选中所有歌曲文件（长按文件可多选）。封面和歌词会自动匹配，文件只留在你的设备上，不会上传。'
       : supports
         ? '授权一次即可长期使用，之后自动扫描新增歌曲。所有文件都留在你的电脑上，不会上传。'
         : '当前浏览器不支持记住文件夹（建议使用 Chrome / Edge），每次访问需重新选择文件。'}</p>
@@ -1245,7 +1245,7 @@ function renderSettings() {
       </div>
       ${rootsRows}
       ${supportsFSA && scanner.hasSource() ? `<div class="set-row"><div class="lab"><b>附加音乐文件夹</b><span>把更多文件夹合并进同一媒体库</span></div><button class="btn small" id="btnAddRoot">${icon('plus')}添加</button></div>` : ''}
-      ${supportsFSA ? '' : `<div class="set-row"><div class="lab"><span>${mobile ? '手机端一次选择多个音乐文件即可，刷新后需重新选择；所有文件仍只保存在本机。' : '当前浏览器不支持文件夹句柄记忆（建议 Chrome / Edge），将使用文件选择方式，刷新后需重新选择。'}</span></div></div>`}
+      ${supportsFSA ? '' : `<div class="set-row"><div class="lab"><span>${mobile ? '手机端不支持直接选文件夹：一次选中所有歌曲文件（长按文件可多选），刷新后需重新选择；文件仍只保存在本机。' : '当前浏览器不支持文件夹句柄记忆（建议 Chrome / Edge），将使用文件选择方式，刷新后需重新选择。'}</span></div></div>`}
     </div>
 
     <h2>播放</h2>
@@ -1474,34 +1474,37 @@ export function setReconnectNeeded(v) { reconnectNeeded = v; }
 
 // ---------- 文件夹 / 文件选择与扫描 ----------
 async function pickFolder() {
-  // 手机端按窗口宽度判定：直接走多文件选择，不调用 FSA 目录选择器
-  if (isMobile()) return pickFiles({ directory: false });
-  if ('showDirectoryPicker' in window) {
+  // 安卓（含安装到桌面的 PWA）没有 FSA 目录选择器，webkitdirectory 也不可用。
+  // 只有桌面浏览器且未安装成独立窗口时，才尝试“记住文件夹”。
+  const canUseFsa = !isMobile() && !isStandalone() && 'showDirectoryPicker' in window;
+  if (canUseFsa) {
     try {
       const h = await showDirectoryPicker({ mode: 'read', id: 'music' });
       await scanner.setFsaRoot(h);
       await rescanAndRefresh(true);
+      return;
     } catch (e) {
       if (e && e.name === 'AbortError') return;
-      console.warn('目录选择失败，尝试文件方式', e);
-      pickFiles({ directory: true });
+      console.warn('目录选择失败，改用多文件选择', e);
     }
-  } else {
-    pickFiles({ directory: true });
   }
+  pickFiles();
 }
 
-function pickFiles({ directory = true } = {}) {
+function pickFiles() {
   const inp = document.createElement('input');
   inp.type = 'file';
   inp.multiple = true;
-  // 手机端不要 webkitdirectory：多数移动浏览器不支持，反而会让文件选择器打不开。
-  if (directory && !isMobile() && 'webkitdirectory' in inp) inp.webkitdirectory = true;
-  else inp.accept = 'audio/*,.lrc,.krc';
-  inp.style.display = 'none';
-  // 必须挂到 DOM 上再 click，部分移动浏览器才会真正弹出选择器。
+  inp.accept = 'audio/*,.lrc,.krc';
+  // 不要用 display:none：部分安卓 PWA / WebView 不会为不可见 input 弹出文件选择器。
+  inp.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;z-index:-1';
   document.body.appendChild(inp);
-  const cleanup = () => setTimeout(() => inp.remove(), 0);
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    setTimeout(() => inp.remove(), 0);
+  };
   inp.addEventListener('change', async () => {
     const files = inp.files ? [...inp.files] : [];
     cleanup();
@@ -1510,6 +1513,8 @@ function pickFiles({ directory = true } = {}) {
     await rescanAndRefresh(true);
   });
   inp.addEventListener('cancel', cleanup);
+  // 用户切回页面却没选文件时也收尾（留 1s 给 change 事件，避免先删掉 input）
+  window.addEventListener('focus', () => setTimeout(cleanup, 1000), { once: true });
   inp.click();
 }
 
