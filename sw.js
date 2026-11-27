@@ -6,14 +6,16 @@
 // v12 是修复旧缓存导致线上首屏空白：静态资源改为网络优先，单个资源失败不再让安装整体失败，
 // v13 是修复失效文件夹句柄的 queryPermission 挂起导致启动卡死，
 // v14 是手机端布局判定与多文件选择修复，
-// v15/v16 的手机端修复已移到 Android 分支；main 专注桌面端，从 v17 起移除移动判定代码）。
-const CACHE = 'local-music-pwa-v17';
+// v15/v16 的手机端修复已移到 Android 分支；main 专注桌面端，从 v17 起移除移动判定代码，
+// v18 引入跨设备统一备份 schema v2 与稳定 trackId）。
+const CACHE = 'local-music-pwa-v18';
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './css/style.css',
   './js/main.js',
+  './js/backup.js',
   './js/db.js',
   './js/prefs.js',
   './js/ui.js',

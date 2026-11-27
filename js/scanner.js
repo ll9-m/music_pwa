@@ -2,6 +2,7 @@
 // 增量扫描：与 IndexedDB 中记录对比，只解析新增/变更文件
 import * as db from './db.js';
 import { decodeKRC } from './lyrics.js';
+import { trackIdOf } from './backup.js';
 
 // 元数据解析器按需加载（首次扫描时才拉取），避免拖慢启动
 let _parseTrackMeta = null;
@@ -276,6 +277,7 @@ export async function scan() {
             lastPlayed: old ? old.lastPlayed : undefined,
           };
           track.albumKey = albumKeyOf(track);
+          track.id = (old && old.id) || trackIdOf(track);
           changed.push(track);
           if (item.isNew) added++; else updated++;
         } catch (e) {
