@@ -293,7 +293,7 @@ function emptySource() {
   d.style.cssText = 'padding:48px 24px;margin-top:18px';
   d.innerHTML = `${icon('folder')}<b>${mobile ? '选择你的音乐文件' : '选择你的音乐文件夹'}</b>
     <p>${mobile
-      ? '安卓不支持直接选择文件夹，请一次选中所有歌曲文件（长按文件可多选）。封面和歌词会自动匹配，文件只留在你的设备上，不会上传。'
+      ? '安卓不支持直接选择文件夹：一次选中当前目录的歌曲（长按文件可多选），不同目录可分批添加，不会互相覆盖。封面和歌词会自动匹配，文件只留在你的设备上。'
       : supports
         ? '授权一次即可长期使用，之后自动扫描新增歌曲。所有文件都留在你的电脑上，不会上传。'
         : '当前浏览器不支持记住文件夹（建议使用 Chrome / Edge），每次访问需重新选择文件。'}</p>
@@ -1245,7 +1245,7 @@ function renderSettings() {
       </div>
       ${rootsRows}
       ${supportsFSA && scanner.hasSource() ? `<div class="set-row"><div class="lab"><b>附加音乐文件夹</b><span>把更多文件夹合并进同一媒体库</span></div><button class="btn small" id="btnAddRoot">${icon('plus')}添加</button></div>` : ''}
-      ${supportsFSA ? '' : `<div class="set-row"><div class="lab"><span>${mobile ? '手机端不支持直接选文件夹：一次选中所有歌曲文件（长按文件可多选），刷新后需重新选择；文件仍只保存在本机。' : '当前浏览器不支持文件夹句柄记忆（建议 Chrome / Edge），将使用文件选择方式，刷新后需重新选择。'}</span></div></div>`}
+      ${supportsFSA ? '' : `<div class="set-row"><div class="lab"><span>${mobile ? '手机端不支持直接选文件夹：一次选中当前目录的歌曲（长按文件可多选），不同目录可分多次添加、自动累加；刷新后需重新选择，文件仍只保存在本机。' : '当前浏览器不支持文件夹句柄记忆（建议 Chrome / Edge），将使用文件选择方式，刷新后需重新选择。'}</span></div></div>`}
     </div>
 
     <h2>播放</h2>
@@ -1509,7 +1509,9 @@ function pickFiles() {
     const files = inp.files ? [...inp.files] : [];
     cleanup();
     if (!files.length) return;
-    scanner.setFiles(files);
+    // 安卓一次只能选一个目录：已有会话文件就追加，避免后一次覆盖前一次
+    const append = scanner.state.mode === 'files' && scanner.state.files.size > 0;
+    if (append) scanner.addFiles(files); else scanner.setFiles(files);
     await rescanAndRefresh(true);
   });
   inp.addEventListener('cancel', cleanup);

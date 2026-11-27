@@ -80,18 +80,39 @@ export async function removeRoot(key) {
   await db.deleteHandle(key);
 }
 
+function ingestFiles(fileList) {
+  for (const f of fileList) {
+    const relPath = f.webkitRelativePath || f.name;
+    // 去掉第一段（所选文件夹名）
+    const parts = relPath.split('/');
+    let rel = parts.length > 1 ? parts.slice(1).join('/') : relPath;
+    if (!isAudio(rel) && extOf(rel) !== 'lrc' && extOf(rel) !== 'krc') continue;
+    // 安卓文件选择器拿不到目录名，分多次选时可能同名；避免互相覆盖
+    if (state.files.has(rel)) {
+      const dot = rel.lastIndexOf('.');
+      const base = dot > 0 ? rel.slice(0, dot) : rel;
+      const ext = dot > 0 ? rel.slice(dot) : '';
+      let n = 2;
+      while (state.files.has(`${base} (${n})${ext}`)) n++;
+      rel = `${base} (${n})${ext}`;
+    }
+    state.files.set(rel, f);
+  }
+}
+
 export function setFiles(fileList) {
   state.mode = 'files';
   state.roots = [];
   state.files = new Map();
   state.name = '（本次会话的文件夹）';
-  for (const f of fileList) {
-    const relPath = f.webkitRelativePath || f.name;
-    // 去掉第一段（所选文件夹名）
-    const parts = relPath.split('/');
-    const rel = parts.length > 1 ? parts.slice(1).join('/') : relPath;
-    if (isAudio(rel) || extOf(rel) === 'lrc' || extOf(rel) === 'krc') state.files.set(rel, f);
-  }
+  ingestFiles(fileList);
+}
+
+/** 追加文件到当前会话媒体库：安卓上一次只能选一个目录，可多次选择累加。 */
+export function addFiles(fileList) {
+  if (state.mode !== 'files') return setFiles(fileList);
+  ingestFiles(fileList);
+  state.name = `（本次会话的 ${state.files.size} 个文件）`;
 }
 
 // ---------- 歌词匹配 ----------
