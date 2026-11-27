@@ -32,7 +32,7 @@ export function ensureGraph(audio) {
       return q;
     });
     analyser = ctx.createAnalyser();
-    analyser.fftSize = 128;
+    analyser.fftSize = 512;   // 频率分辨率 ~86Hz，低频节拍检测更准
     analyser.smoothingTimeConstant = 0.82;
     let node = source;
     for (const f of filters) { node.connect(f); node = f; }

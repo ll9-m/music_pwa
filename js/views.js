@@ -1220,7 +1220,7 @@ function renderSettings() {
     <div class="card set-group">
       <div class="set-row">
         <span class="icon-btn" style="cursor:default">${icon(themeIcon)}</span>
-        <div class="lab"><b>主题</b><span>液态玻璃为随音乐起伏的程序化光晕与真实毛玻璃，深浅色为纯色</span></div>
+        <div class="lab"><b>主题</b><span>液态玻璃＝函数实时生成的线框海面：浪高随音乐节奏起伏、鼓点扩散涟漪；深浅色为纯色</span></div>
         <div class="seg" id="themeSeg">
           <button data-t="light" class="${p.theme === 'light' ? 'active' : ''}">浅色</button>
           <button data-t="dark" class="${p.theme === 'dark' ? 'active' : ''}">深色</button>

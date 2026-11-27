@@ -89,40 +89,55 @@ html[data-theme="dark"] {
   color-scheme: dark;
 }
 
+/* ---------------- 液态玻璃：函数之海 ----------------
+   背景不是图片、也不是渐变，而是 ambient.js 每帧用函数算出来的
+   三维噪声高度场（线框海面 + 雾 + 辉光），浪高与涟漪由音频节奏驱动。
+   配色对应参考场景：近黑的夜空、青绿色的能量线、浪尖泛白。 */
 html[data-theme="glass"] {
-  --bg: #d9e0ea;
-  --panel: rgba(255,255,255,.46);
-  --card: rgba(255,255,255,.50);
-  --border: rgba(255,255,255,.58);
-  --border-soft: rgba(255,255,255,.38);
-  --header-bg: rgba(255,255,255,.38);
-  --row-hover: rgba(255,255,255,.38);
-  --row-active: rgba(255,255,255,.58);
-  --text: #1a2029;
-  --text2: #414a5b;
-  --text3: #5f6879;
-  --accent: #2c6a5c;
-  --accent-weak: rgba(44,106,92,.14);
-  --on-accent: #ffffff;
-  --ink: #1b2029;
-  --on-ink: #ffffff;
-  --danger: #b2373a;
-  --shadow: 0 1px 2px rgba(31,41,80,.08), 0 18px 40px -24px rgba(31,41,80,.28);
-  --shadow-sm: 0 1px 2px rgba(31,41,80,.10);
-  --playbar-bg: rgba(255,255,255,.58);
-  --range-track: rgba(23,29,43,.16);
-  --glass-blur: blur(30px) saturate(185%) brightness(1.06);
-  color-scheme: light;
+  --bg: #030806;
+  --panel: rgba(6, 19, 16, .44);
+  --card: rgba(8, 23, 20, .40);
+  --border: rgba(122, 226, 196, .20);
+  --border-soft: rgba(122, 226, 196, .11);
+  --header-bg: rgba(4, 13, 11, .52);
+  --row-hover: rgba(120, 235, 200, .075);
+  --row-active: rgba(120, 235, 200, .14);
+  --text: #d8f5eb;
+  --text2: rgba(198, 238, 226, .72);
+  --text3: rgba(176, 222, 211, .47);
+  --accent: #46e6b0;
+  --accent-weak: rgba(70, 230, 176, .16);
+  --on-accent: #03130d;
+  --ink: #46e6b0;
+  --on-ink: #03130d;
+  --danger: #ff8f80;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .45), 0 20px 48px -26px rgba(0, 0, 0, .9);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
+  --playbar-bg: rgba(4, 13, 11, .58);
+  --range-track: rgba(160, 240, 220, .2);
+  --glass-blur: blur(26px) saturate(180%) brightness(.96);
+  color-scheme: dark;
 }
 
-/* 液态玻璃背景：由 ambient.js 用 Canvas 函数实时绘制，随音频节奏起伏 */
 #ambientCanvas {
   position: fixed; inset: 0; z-index: -1;
   pointer-events: none; display: block;
 }
+
+/* 暗角 + 胶片颗粒：纯静态图层，不参与逐帧计算 */
+#ambientVeil {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background-image: radial-gradient(ellipse 118% 96% at 50% 46%,
+    transparent 44%, rgba(0, 7, 5, .38) 78%, rgba(0, 6, 4, .82) 100%);
+}
+#ambientVeil::after {
+  content: ""; position: absolute; inset: 0; opacity: .04; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/></filter><rect width='140' height='140' filter='url(%23n)' opacity='0.9'/></svg>");
+  background-size: 140px 140px;
+}
 html[data-theme="glass"] body::before { display: none; }
 
-/* 真正的玻璃面板：半透明渐变 + 背景模糊 + 内高光 + 外阴影 */
+/* 真正的玻璃面板：深色半透明基底 + 顶部镜面高光 + 背景模糊 + 边缘亮线 */
 html[data-theme="glass"] #sidebar,
 html[data-theme="glass"] #playbar,
 html[data-theme="glass"] #appHeader,
@@ -131,31 +146,38 @@ html[data-theme="glass"] .menu,
 html[data-theme="glass"] dialog,
 html[data-theme="glass"] .queue-drawer,
 html[data-theme="glass"] .np-sheet {
-  background: linear-gradient(135deg, rgba(255,255,255,.56), rgba(255,255,255,.26));
-  border: 1px solid rgba(255,255,255,.62);
+  background:
+    linear-gradient(158deg, rgba(212,255,240,.16) 0%, rgba(212,255,240,.05) 34%, rgba(212,255,240,0) 62%),
+    rgba(7, 24, 20, .56);
+  border: 1px solid rgba(150, 240, 212, .22);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow:
-    inset 0 1px 0 rgba(255,255,255,.82),
-    inset 0 -1px 0 rgba(255,255,255,.24),
-    0 18px 50px -28px rgba(25,35,65,.55);
+    inset 0 1px 0 rgba(214, 255, 242, .22),
+    inset 0 -1px 0 rgba(0, 0, 0, .38),
+    0 26px 64px -32px rgba(0, 0, 0, .95);
 }
 html[data-theme="glass"] .card:hover,
 html[data-theme="glass"] .plcard:hover {
-  background: linear-gradient(135deg, rgba(255,255,255,.68), rgba(255,255,255,.34));
+  background:
+    linear-gradient(158deg, rgba(212,255,240,.17) 0%, rgba(212,255,240,.06) 34%, rgba(212,255,240,0) 62%),
+    rgba(9, 28, 24, .56);
   box-shadow:
-    inset 0 1px 0 rgba(255,255,255,.9),
-    inset 0 -1px 0 rgba(255,255,255,.3),
-    0 24px 60px -28px rgba(25,35,65,.6);
+    inset 0 1px 0 rgba(214, 255, 242, .3),
+    inset 0 -1px 0 rgba(0, 0, 0, .4),
+    0 30px 74px -30px rgba(0, 0, 0, 1);
 }
 html[data-theme="glass"] .btn {
-  background: rgba(255,255,255,.22);
+  background: rgba(210, 255, 238, .08);
   color: var(--text);
-  border: 1px solid rgba(255,255,255,.55);
-  -webkit-backdrop-filter: blur(10px) saturate(150%);
-  backdrop-filter: blur(10px) saturate(150%);
+  border: 1px solid rgba(150, 240, 212, .22);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  backdrop-filter: blur(12px) saturate(150%);
+  box-shadow: inset 0 1px 0 rgba(214, 255, 242, .16);
 }
-html[data-theme="glass"] .btn:hover { background: rgba(255,255,255,.38); }
+html[data-theme="glass"] .btn:hover { background: rgba(210, 255, 238, .16); }
+html[data-theme="glass"] .btn.text { background: none; box-shadow: none; border-color: transparent; }
+html[data-theme="glass"] .ach.on { color: var(--on-accent); }
 
 /* ---------------- 布局骨架 ---------------- */
 :root { --rail: 238px; --playbar-h: 76px; }

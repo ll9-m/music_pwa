@@ -49,7 +49,7 @@
   <script type="module">
     // 启动引导：先清理旧版本缓存、注册最新 SW，再加载应用。
     // 避免旧模块（例如已删除的 bili.js）被缓存后卡死首屏，导致本地正常、线上空白。
-    const APP_CACHE = 'local-music-pwa-v19';
+    const APP_CACHE = 'local-music-pwa-v20';
     if (navigator.onLine && 'caches' in window) {
       const keys = await caches.keys();
       await Promise.all(keys

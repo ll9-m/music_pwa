@@ -39,7 +39,7 @@ export function setPref(key, val) {
 
 export function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  const colors = { light: '#f7f6f3', dark: '#101214', glass: '#d9e0ea' };
+  const colors = { light: '#f7f6f3', dark: '#101214', glass: '#030806' };
   let meta = document.querySelector('meta[name="theme-color"]');
   if (!meta) {
     meta = document.createElement('meta');
