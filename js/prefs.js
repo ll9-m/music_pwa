@@ -16,6 +16,9 @@ export const DEFAULTS = {
   scanOnFocus: true,     // 切回标签页时自动增量扫描
   autoDJ: false,         // 队列播完自动接歌
   shuffleOn: false,
+  wallpaperOn: false,        // 用壁纸文件夹里的图片当液态玻璃主题的背景
+  wallpaperMode: 'sequence', // sequence | shuffle
+  wallpaperInterval: 30,     // 秒（视频按自身长度播完再换）
 };
 
 let _prefs = { ...DEFAULTS };

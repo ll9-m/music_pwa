@@ -198,6 +198,18 @@ const CHECKS = [
       return !!(m && sw && m[1] === sw[1]);
     },
   },
+  {
+    id: 'WP1', file: 'sw.js', desc: '壁纸背景的新模块进入预缓存清单（离线也要能用）',
+    test: (s) => /'\.\/js\/wallpaper\.js'/.test(s) && /'\.\/js\/wallpaper-lib\.js'/.test(s),
+  },
+  {
+    id: 'WP2', file: 'js/wallpaper.js', desc: '壁纸接管背景时必须关掉程序化海面（两者同开会白白烧 CPU）',
+    test: (s) => /ambient\.setEnabled\(false\)/.test(s) && /ambient\.syncTheme\(\)/.test(s),
+  },
+  {
+    id: 'WP3', file: 'js/views.js', desc: '设置页提供壁纸背景开关与目录选择入口',
+    test: (s) => /id="swWallpaper"/.test(s) && /id="btnPickWp"/.test(s) && /wallpaper\.applyPrefs\(\)/.test(s),
+  },
 ];
 
 // 尚未修复的编号：只提示、不失败（修复落地后移入 ENFORCED）
@@ -208,6 +220,7 @@ const ENFORCED = new Set([
   'Q2', 'Q3', 'Q5', 'Q7', 'Q10',
   'V4', 'V6',
   'K3', 'CACHE',
+  'WP1', 'WP2', 'WP3',
 ]);
 
 let pass = 0, fail = 0, pending = 0;

@@ -6,9 +6,10 @@
   "scripts": {
     "start": "node server.js",
     "icons": "node scripts/gen-icons.js",
-    "test": "node scripts/test-sw-assets.mjs && node scripts/test-lyrics.mjs && node scripts/test-invariants.mjs && node scripts/test-metadata.js",
+    "test": "node scripts/test-sw-assets.mjs && node scripts/test-lyrics.mjs && node scripts/test-wallpaper.mjs && node scripts/test-invariants.mjs && node scripts/test-metadata.js",
     "test:sw": "node scripts/test-sw-assets.mjs",
     "test:lyrics": "node scripts/test-lyrics.mjs",
+    "test:wallpaper": "node scripts/test-wallpaper.mjs",
     "test:metadata": "node scripts/test-metadata.js"
   }
 }

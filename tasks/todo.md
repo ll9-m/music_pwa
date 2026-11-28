@@ -131,3 +131,10 @@
   - Verify: 逐项对照 SPEC 的 Success Criteria。
   - Files: `sw.js`、`index.html`、`SPEC.md`、`tasks/todo.md`
   - 结果：缓存版本 v25 → **v26**（`sw.js` 与 `index.html` 的 `APP_CACHE` 一致）；`npm test` 全绿（SW 39/39、歌词全过、不变量 39/39）、`npm run test:metadata` 32/32；冒烟与多宽度 UI 检查通过。**按用户决定只改本地、不提交 Git**（后续用户指示已提交并推送到 origin/main）。
+
+## Phase 7 — 壁纸背景（v27）
+
+- [x] **T19 壁纸背景模块**（追加需求：液态玻璃主题改用本地壁纸当背景）
+  - Acceptance: 新增 `js/wallpaper.js` + `js/wallpaper-lib.js`；设置页可选壁纸文件夹（兼容 Steam 壁纸引擎创意工坊目录与普通图片目录）；液态玻璃主题用壁纸轮播，壁纸接管时程序化海面必须关闭；间隔与顺序可调；目录句柄持久化以便下次自动恢复。
+  - Verify: `npm run test:wallpaper` 27 项通过；`.smoke/wp-check.mjs` 断言海面启停、视频在播、设置页控件齐全；`npm test` 全绿（SW 43/43 + 壁纸 27 项 + 不变量 42/42 + 元数据 32/32）。
+  - Files: `js/wallpaper.js`、`js/wallpaper-lib.js`、`js/views.js`、`js/main.js`、`js/prefs.js`、`js/ui.js`、`css/style.css`、`sw.js`、`index.html`、`scripts/test-wallpaper.mjs`、`scripts/test-invariants.mjs`、`package.json`

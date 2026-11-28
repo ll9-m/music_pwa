@@ -8,6 +8,7 @@ import * as player from './player.js';
 import * as eq from './eq.js';
 import { toast, closeMenu } from './ui.js';
 import * as ambient from './ambient.js';
+import * as wallpaper from './wallpaper.js';
 
 // preload='metadata'：只取时长/标签，不把整首歌缓冲进内存
 const audio = new Audio();
@@ -23,6 +24,8 @@ async function boot() {
   loadPrefs();
   applyTheme(prefs().theme);
   ambient.syncTheme();
+  // 恢复上次的壁纸目录（已授权就直接载入；未授权则等设置页里手动点「重新授权」）
+  wallpaper.restore();
 
   bindFileHandling();
   views.init();

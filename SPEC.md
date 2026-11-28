@@ -243,6 +243,34 @@ try { ... } catch { toast('无法读取'); return; }
 5. **回归**：`npm test` ≥ 39/39（SW 资源 + 歌词 + 源码不变量 39/39）、`npm run test:metadata` ≥ 32/32（且 MP4 用例不再假阳性）全绿；冒烟脚本收集到的**未捕获异常与页面级 console error 为 0**（注入的假曲目播放失败产生的 `MediaError` 属测试数据无真实文件所致，预期内）；Service Worker 上下文单独用 `.smoke/sw-check.mjs` 挂载 `service_worker` target 采集异常，确认 stale-while-revalidate 的 `waitUntil` 路径无 `InvalidStateError`。
 6. **交付**：按用户决定**只改本地、不提交 Git**（`sw.js` 缓存版本号已由 v25 升至 v26，`index.html` 的 `APP_CACHE` 同步为 v26）；提交需用户另行确认。
 
+## 追加需求：壁纸背景（v27）
+
+用户反馈"液态玻璃主题不太满意"，希望**能播放 `wallpaper` 文件夹里的壁纸当背景**。经确认，用户指的是本机的 **Steam 壁纸引擎**（`D:\steam\steamapps\common\wallpaper_engine`），壁纸库在创意工坊目录 `D:\steam\steamapps\workshop\content\431960`。整体风格不变，只换玻璃主题的背景来源。
+
+### 背景来源的两种目录形态
+
+| 形态 | 结构 | 取用规则 |
+|---|---|---|
+| 壁纸引擎条目 | `<根>/<条目ID>/project.json` + 媒体文件 | `type=video/image` 用 `file` 指向的主文件；`type=scene/web` 主文件是 `scene.pkg`/`scene.json`，浏览器放不了 → 退回 `preview` 预览图 |
+| 普通图片文件夹 | 目录内直接放图片 / 视频 | 每个媒体文件各自成项，视频排前面 |
+
+### 实现
+
+- `js/wallpaper-lib.js`（纯函数，可 node 直测）：`mediaKind` / `chooseMedia` / `pickAll` / `sortItems`。
+- `js/wallpaper.js`（运行时）：目录句柄持久化（`handles` 表 `wallpaperDir` 键）、递归扫描、两张 slide 交叉淡入淡出、间隔/顺序偏好、视频播完自动换下一张、切到后台暂停视频。
+- **壁纸接管时必须关掉程序化海面**（`ambient.setEnabled(false)`）——海面每帧要做几万次噪声求值，与壁纸同开纯属烧 CPU；切回时 `ambient.syncTheme()` 恢复。
+- 切换令牌（`state.token`）：一次切换一个凭据，迟到的 `load`/`canplay` 回调与兜底定时器据此自我作废；可见 slide 用 `state.front` 直接记录，不做翻转推算，避免两次切换互相踩。
+- CSS：`#wallpaperLayer`（两层 slide + `object-fit: cover`）与 `.wp-scrim`（中心留亮、四周压暗）——照片比线框海面亮得多，不压暗字就看不清。
+- 设置页新增「壁纸背景」区：开关 / 选择壁纸文件夹 / 切换间隔（10s–5min）/ 顺序（顺序·随机），并提示壁纸引擎的工坊目录路径。
+
+### 验收
+
+- `scripts/test-wallpaper.mjs`：27 项（条目挑文件规则、scene 退回预览图、普通目录规则、数字标题排序）。
+- `scripts/test-invariants.mjs` 增 WP1–WP3（新模块进预缓存、接管时关海面、设置页入口）。
+- `.smoke/wp-check.mjs`：浏览器端实测——海面运行中 → 壁纸接管后 `hidden=true`；视频壁纸 `paused=false` 且 `currentTime` 在走；关闭壁纸后海面恢复；设置页区块与控件齐全；零 console 异常。
+
+---
+
 ## Open Questions
 
 1. **提交与推送**：本次整改是否直接提交 Git（`main` 分支）并推送 GitHub Pages？默认**只改本地、不提交**，待确认后统一提交。

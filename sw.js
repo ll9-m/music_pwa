@@ -1,8 +1,9 @@
 // Service Worker：预缓存应用外壳，离线可用（音乐文件本身通过 File System Access 读取，不走网络）
 // 缓存版本号：改动任何被缓存的资源后必须 +1，否则用户会继续用旧缓存
 // 版本历史（只留最近几条，完整记录见 git log）：
+//   v27 壁纸背景：液态玻璃主题可改用本地壁纸文件夹的图片/视频当背景
 //   v26 质量整改：元数据解析修正、扫描授权超时、状态一致性、渲染性能与代码精简
-const CACHE = 'local-music-pwa-v26';
+const CACHE = 'local-music-pwa-v27';
 const PREFIX = 'local-music-pwa-';   // 只清理本应用的缓存：同域可能还有别的站点
 const ASSETS = [
   './',
@@ -24,6 +25,8 @@ const ASSETS = [
   './js/lyrics.js',
   './js/views.js',
   './js/np.js',
+  './js/wallpaper.js',
+  './js/wallpaper-lib.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/maskable-192.png',

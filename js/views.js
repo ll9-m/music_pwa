@@ -10,6 +10,7 @@ import { BANDS } from './eq.js';
 import { BACKUP_SCHEMA, trackIdOf, metaKeyOf, buildBackup, parseBackup } from './backup.js';
 import { dirOf } from './util.js';
 import * as ambient from './ambient.js';
+import * as wallpaper from './wallpaper.js';
 
 export const APP_VERSION = '1.1.0';
 
@@ -1242,6 +1243,7 @@ function eqPresetOf(gains) {
 function renderSettings() {
   const p = prefs();
   const supportsFSA = 'showDirectoryPicker' in window;
+  const wp = wallpaper.snapshot();
   // 多文件夹列表（主文件夹不可移除，只能更换）
   const rootsRows = scanner.state.roots.map(r => `
       <div class="set-row">
@@ -1264,6 +1266,34 @@ function renderSettings() {
           <button data-t="glass" class="${p.theme === 'glass' ? 'active' : ''}">液态玻璃</button>
         </div>
       </div>
+    </div>
+
+    <h2>壁纸背景</h2>
+    <div class="card set-group">
+      <div class="set-row">
+        <span class="icon-btn" style="cursor:default">${icon('image')}</span>
+        <div class="lab"><b>用壁纸当背景</b><span>仅液态玻璃主题生效：把本地壁纸文件夹里的图片 / 视频当背景轮播，程序化海面会同时关闭以省电</span></div>
+        <label class="switch"><input type="checkbox" id="swWallpaper" ${wp.on ? 'checked' : ''}><span class="knob"></span></label>
+      </div>
+      <div class="set-row" style="flex-wrap:wrap">
+        <span class="icon-btn" style="cursor:default">${icon('folder')}</span>
+        <div class="lab"><b id="wpName">${esc(wp.dirName || '未选择壁纸文件夹')}</b><span id="wpStats">${wp.count ? `已载入 ${wp.count} 张壁纸` : '尚未选择壁纸文件夹'}${wp.needPerm ? ' · 需要重新授权' : ''}</span></div>
+        <div style="display:flex;gap:8px">
+          ${wp.needPerm ? `<button class="btn small" id="btnAuthWp">重新授权</button>` : ''}
+          <button class="btn small" id="btnPickWp">${icon('folder')}${wp.hasDir ? '更换' : '选择文件夹'}</button>
+          <button class="btn ghost small" id="btnClearWp" ${wp.hasDir ? '' : 'disabled style="opacity:.5"'}>清除</button>
+        </div>
+      </div>
+      <div class="set-row"><div class="lab"><b>切换间隔</b><span>每张壁纸停留多久（视频按自身长度播完再换）</span></div>
+        <select class="input" id="wpInterval">${[10, 30, 60, 180, 300].map(s => `<option value="${s}" ${Number(p.wallpaperInterval) === s ? 'selected' : ''}>${s < 60 ? s + ' 秒' : (s / 60) + ' 分钟'}</option>`).join('')}</select>
+      </div>
+      <div class="set-row"><div class="lab"><b>播放顺序</b></div>
+        <select class="input" id="wpMode">
+          <option value="sequence" ${p.wallpaperMode === 'sequence' ? 'selected' : ''}>顺序</option>
+          <option value="shuffle" ${p.wallpaperMode === 'shuffle' ? 'selected' : ''}>随机</option>
+        </select>
+      </div>
+      <div class="set-row"><div class="lab"><span>用 Steam 壁纸引擎时，请选择它的创意工坊目录（如 <code>D:\\steam\\steamapps\\workshop\\content\\431960</code>）；普通图片文件夹也可以。文件只在本地读取，不会上传。</span></div></div>
     </div>
 
     <h2>音乐文件夹</h2>
@@ -1342,7 +1372,34 @@ function renderSettings() {
     setPref('theme', b.dataset.t);
     applyTheme(b.dataset.t);
     ambient.syncTheme();
+    wallpaper.syncTheme();
     renderContent();
+  });
+  // 壁纸背景（仅液态玻璃主题生效）
+  wrap.querySelector('#swWallpaper').addEventListener('change', (e) => {
+    setPref('wallpaperOn', e.target.checked);
+    wallpaper.applyPrefs();
+    renderContent();
+  });
+  wrap.querySelector('#btnPickWp').addEventListener('click', async () => {
+    const n = await wallpaper.pickDir();
+    if (n) renderContent();
+  });
+  wrap.querySelector('#btnAuthWp')?.addEventListener('click', async () => {
+    const n = await wallpaper.authorize();
+    if (n) renderContent();
+  });
+  wrap.querySelector('#btnClearWp').addEventListener('click', async () => {
+    await wallpaper.clear();
+    renderContent();
+  });
+  wrap.querySelector('#wpInterval').addEventListener('change', (e) => {
+    setPref('wallpaperInterval', Number(e.target.value));
+    wallpaper.applyPrefs();
+  });
+  wrap.querySelector('#wpMode').addEventListener('change', (e) => {
+    setPref('wallpaperMode', e.target.value);
+    wallpaper.applyPrefs();
   });
   // 文件夹
   wrap.querySelector('#btnPick').addEventListener('click', pickFolder);
@@ -1469,6 +1526,7 @@ function renderSettings() {
         for (const k of Object.keys(DEFAULTS)) if (k in data.prefs) setPref(k, data.prefs[k]);
         applyTheme(prefs().theme);
         ambient.syncTheme();   // 玻璃主题要同步启用背景画布，只换 CSS 变量是不够的
+        wallpaper.syncTheme(); // 壁纸背景同理：接管时要把海面关掉
       }
       await loadFromDB();
       renderContent();
