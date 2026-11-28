@@ -1,13 +1,14 @@
 // 视图渲染：歌曲 / 专辑 / 歌手 / 播放列表 / 设置 + 详情页
 import * as db from './db.js';
-import { prefs, setPref, DEFAULTS } from './prefs.js';
-import { icon, esc, fmtTime, toast, showMenu, closeMenu, confirmDialog, promptDialog, debounce, gradFor, collator, paintRange } from './ui.js';
+import { prefs, setPref, applyTheme, DEFAULTS } from './prefs.js';
+import { icon, esc, fmtTime, toast, showMenu, confirmDialog, promptDialog, debounce, gradFor, collator, paintRange } from './ui.js';
 import * as scanner from './scanner.js';
 import * as player from './player.js';
 import * as art from './art.js';
 import * as eq from './eq.js';
 import { BANDS } from './eq.js';
-import { BACKUP_APP, BACKUP_SCHEMA, trackIdOf, metaKeyOf, buildBackup, parseBackup } from './backup.js';
+import { BACKUP_SCHEMA, trackIdOf, metaKeyOf, buildBackup, parseBackup } from './backup.js';
+import { dirOf } from './util.js';
 import * as ambient from './ambient.js';
 
 export const APP_VERSION = '1.1.0';
@@ -26,13 +27,26 @@ export const trackByRel = (rel) => byRel.get(rel);
 export const allTracks = () => tracks;
 
 export async function loadFromDB() {
-  tracks = await db.getAllTracks();
-  byRel.clear();
+  const list = await db.getAllTracks();
   const missing = [];
-  for (const t of tracks) {
+  const merged = new Map();
+  for (const t of list) {
     if (!t.id) { t.id = trackIdOf(t); missing.push(t); }
-    byRel.set(t.rel, t);
+    const old = byRel.get(t.rel);
+    if (!old) { merged.set(t.rel, t); continue; }
+    // 原地合并而不是整体替换：player / np 持有的是 byRel 里的对象引用，
+    // 换一批新对象会让这些引用变陈旧 —— 播放计数、喜欢写进去也没人看得到
+    const liked = !!(old.liked || t.liked);
+    const likedAt = Math.max(old.likedAt || 0, t.likedAt || 0) || undefined;
+    const playCount = Math.max(old.playCount || 0, t.playCount || 0);
+    const lastPlayed = Math.max(old.lastPlayed || 0, t.lastPlayed || 0) || undefined;
+    Object.assign(old, t, { liked, likedAt, playCount, lastPlayed });
+    merged.set(t.rel, old);
   }
+  byRel.clear();
+  for (const [rel, t] of merged) byRel.set(rel, t);
+  tracks = [...merged.values()];
+  buildSearchIndex();
   if (missing.length) await db.bulkPutTracks(missing);
   await loadPlaylists();
 }
@@ -55,8 +69,8 @@ const observedPh = new Set();
 
 async function loadArtInto(node) {
   observedPh.delete(node);
-  const { key, rel, ext, size } = node.dataset;
-  const r = await art.getArt(key, rel, ext);
+  const { key, rel, size } = node.dataset;
+  const r = await art.getArt(key, rel);
   if (!r) return; // 无封面，保留渐变占位
   const img = document.createElement('img');
   img.className = node.className.replace('ph', '').trim() || 'thumb';
@@ -78,13 +92,12 @@ function loadVisibleArt() {
   }
 }
 
-function phNode(key, rel, ext, cls, iconName = 'note', size) {
+function phNode(key, rel, cls, iconName = 'note', size) {
   const d = document.createElement('div');
   d.className = cls + ' ph';
   d.style.background = gradFor(key || rel || '?');
   d.dataset.key = key || '';
   d.dataset.rel = rel || '';
-  d.dataset.ext = ext || '';
   if (size) d.dataset.size = size;
   d.innerHTML = icon(iconName);
   artIO.observe(d);
@@ -94,8 +107,18 @@ function phNode(key, rel, ext, cls, iconName = 'note', size) {
 
 // ---------- 数据查询 ----------
 function norm(s) { return (s || '').toLowerCase(); }
+// 检索索引：每首曲目只做一次小写化，搜索时只做 includes
+let searchIndex = new Map();
+function buildSearchIndex() {
+  searchIndex = new Map();
+  for (const t of tracks) {
+    searchIndex.set(t.rel, `${t.title || ''}\n${t.artist || ''}\n${t.album || ''}`.toLowerCase());
+  }
+}
 function matchSearch(t, q) {
   if (!q) return true;
+  const hay = searchIndex.get(t.rel);
+  if (hay != null) return hay.includes(q);
   return norm(t.title).includes(q) || norm(t.artist).includes(q) || norm(t.album).includes(q);
 }
 
@@ -106,20 +129,62 @@ function matchSearch(t, q) {
 // 非组合输入防抖 140ms：全量过滤+排序+重建视图很重，逐键执行会卡顿。
 function bindSearch(input, onQuery) {
   let composing = false;
-  const debounced = debounce(onQuery, 140);
-  input.addEventListener('compositionstart', () => { composing = true; });
+  const debounced = debounce((v) => {
+    // 输入框已被替换（重渲染）时丢弃这次结果，避免旧关键词写回
+    if (input.isConnected) onQuery(v);
+  }, 140);
+  input.addEventListener('compositionstart', () => { composing = true; debounced.cancel(); });
   input.addEventListener('compositionend', () => { composing = false; onQuery(input.value); });
   input.addEventListener('input', () => { if (!composing) debounced(input.value); });
+  return debounced;
 }
+// 三页共用的搜索框：清除按钮、Esc 清空、IME 组合保护
+// opts: { style } 附加样式，{ before } 插入到指定元素之前
+function mountSearch(head, placeholder, onChange, opts = {}) {
+  const wrap = document.createElement('div');
+  wrap.className = 'search-wrap';
+  if (opts.style) wrap.style.cssText = opts.style;
+  wrap.innerHTML = `${icon('search')}<input placeholder="${esc(placeholder)}" value="${esc(nav.search)}"><button class="clear" ${nav.search ? '' : 'hidden'}>${icon('x')}</button>`;
+  if (opts.before) head.insertBefore(wrap, opts.before);
+  else head.appendChild(wrap);
+  const input = wrap.querySelector('input');
+  const clearBtn = wrap.querySelector('.clear');
+  const apply = (v) => {
+    nav.search = v;
+    searchFocus = true;
+    clearBtn.hidden = !v;
+    const cur = document.querySelector('.search-wrap input');
+    const sel = cur ? { start: cur.selectionStart, end: cur.selectionEnd } : null;
+    onChange();
+    restoreSearchFocus(sel);
+  };
+  const cancel = bindSearch(input, apply);
+  const clear = () => {
+    cancel();
+    nav.search = '';
+    searchFocus = false;
+    input.value = '';
+    clearBtn.hidden = true;
+    onChange();
+    restoreSearchFocus();
+  };
+  clearBtn.addEventListener('click', clear);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && nav.search) { e.preventDefault(); clear(); }
+  });
+  return { input, cancel };
+}
+
 // 重渲染后把焦点与光标还给搜索框（只在搜索态下需要）。
-// 延迟到本轮同步渲染结束后执行：渲染函数用 frag 组装、可能尚未挂载 DOM，
-// 提前 focus() 不生效；且重渲染会替换输入框，必须重新查询。
-function restoreSearchFocus() {
+// 光标位置要按重渲染前的选区还原：直接设成末尾的话，
+// 在中间编辑时每次按键光标都会跳到末尾
+function restoreSearchFocus(sel) {
   setTimeout(() => {
     const input = document.querySelector('.search-wrap input');
     if (searchFocus && input && document.activeElement !== input) {
       input.focus();
-      try { input.setSelectionRange(input.value.length, input.value.length); } catch { /* 某些输入类型不支持 */ }
+      const p = sel && sel.start != null ? sel : { start: input.value.length, end: input.value.length };
+      try { input.setSelectionRange(p.start, p.end); } catch { /* 某些输入类型不支持 */ }
     }
   }, 0);
 }
@@ -244,7 +309,9 @@ function renderContent() {
   for (const n of observedPh) artIO.unobserve(n);
   observedPh.clear();
   // 导航位置变化时重置多选（进入多选本身的重渲染签名不变，不受影响）
-  const navSig = `${nav.tab}|${nav.detail ? `${nav.detail.type}:${nav.detail.key ?? ''}` : ''}`;
+  // 文件夹详情只有 path 没有 key，必须一起算进签名，否则不同文件夹共用同一个签名，
+  // 多选状态会跨文件夹泄漏（在 A 勾选的曲目到 B 里仍可播放）
+  const navSig = `${nav.tab}|${nav.detail ? `${nav.detail.type}:${nav.detail.key ?? nav.detail.path ?? ''}` : ''}`;
   if (navSig !== lastNavSig) {
     selMode = false;
     selSet.clear();
@@ -254,6 +321,9 @@ function renderContent() {
   }
   contentEl = rootEl;
   contentEl.innerHTML = '';
+  // 多选模式下重渲染（搜索过滤、批量删除后）要同步底部操作条。
+  // 必须放在详情分支之前：详情页分支会 return，漏掉就停在旧计数
+  if (selMode) updateSelBar();
   if (nav.detail) {
     if (nav.detail.type === 'album') return renderAlbumDetail();
     if (nav.detail.type === 'artist') return renderArtistDetail();
@@ -273,8 +343,6 @@ function renderContent() {
     case 'stats': renderStats(); break;
     case 'settings': renderSettings(); break;
   }
-  // 多选模式下重渲染（搜索过滤、批量删除后）要同步底部操作条
-  if (selMode) updateSelBar();
 }
 
 function reconnectBanner() {
@@ -333,26 +401,10 @@ function renderSongs() {
   head.className = 'view-head';
   head.innerHTML = `
     <h2>歌曲</h2>
-    <div class="search-wrap">${icon('search')}<input placeholder="搜索歌曲、歌手、专辑" value="${esc(nav.search)}"><button class="clear" ${nav.search ? '' : 'hidden'}>${icon('x')}</button></div>
     <button class="icon-btn" id="btnSort" aria-label="排序" title="排序">${icon('sort')}</button>`;
   frag.appendChild(head);
-  const searchInput = head.querySelector('input');
-  // IME 组合期间不过滤（见 bindSearch 注释），组合结束再统一过滤一次
-  bindSearch(searchInput, (v) => {
-    nav.search = v;
-    searchFocus = true;
-    const cl = head.querySelector('.clear');
-    if (cl) cl.hidden = !nav.search;
-    refreshList();
-  });
-  searchInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && nav.search) {
-      searchFocus = false; nav.search = ''; searchInput.value = ''; refreshList();
-    }
-  });
-  head.querySelector('.clear').addEventListener('click', () => {
-    nav.search = ''; searchFocus = false; searchInput.value = ''; refreshList();
-  });
+  // 搜索框统一由 mountSearch 挂载（清除按钮、Esc、IME 组合保护都在里面）
+  mountSearch(head, '搜索歌曲、歌手、专辑', () => refreshList(), { before: head.querySelector('#btnSort') });
   head.querySelector('#btnSort').addEventListener('click', (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     const item = (k, label) => ({ label, icon: 'sort', checked: prefs().sortKey === k, onClick: () => { setPref('sortKey', k); refreshList(); } });
@@ -443,17 +495,17 @@ function renderTrackRow(t, i) {
   row.innerHTML = `
     <div class="t-idx"><span>${i + 1}</span></div>
     <div class="t-main">
-      <div class="t-title">${esc(t.title)}</div>
-      <div class="t-sub">${esc(t.artist)}</div>
+      <div class="t-title" title="${esc(t.title)}">${esc(t.title)}</div>
+      <div class="t-sub" title="${esc(t.artist)}">${esc(t.artist)}</div>
     </div>
-    <div class="t-album">${esc(t.album)}</div>
+    <div class="t-album" title="${esc(t.album)}">${esc(t.album)}</div>
     <span class="t-dur">${dur}</span>
     <div class="t-act">
       <button class="icon-btn small t-like ${t.liked ? 'liked' : ''}" aria-label="喜欢">${icon('heart')}</button>
       <button class="icon-btn small t-more" aria-label="更多">${icon('more')}</button>
     </div>`;
   if (t.liked) row.querySelector('.t-like svg').style.fill = 'currentColor';
-  row.insertBefore(phNode(t.albumKey, t.rel, extOf(t.name), 'thumb'), row.querySelector('.t-main'));
+  row.insertBefore(phNode(t.albumKey, t.rel, 'thumb'), row.querySelector('.t-main'));
   if (player.currentRel() === t.rel) markRowPlaying(row);
   if (selMode) {
     row.classList.add('selectable');
@@ -464,21 +516,25 @@ function renderTrackRow(t, i) {
   return row;
 }
 
-function extOf(name) { const i = (name || '').lastIndexOf('.'); return i >= 0 ? name.slice(i + 1) : ''; }
 
 function markRowPlaying(row) {
   row.classList.add('playing');
   const idx = row.querySelector('.t-idx');
-  if (idx) idx.innerHTML = '<span class="eq-anim"><i></i><i></i><i></i></span>';
+  // 多选态下 .t-idx 显示的是勾选框，不能被律动条覆盖
+  if (idx && !selMode) idx.innerHTML = '<span class="eq-anim"><i></i><i></i><i></i></span>';
 }
 export function updatePlayingRows() {
   const cur = player.currentRel();
   document.querySelectorAll('.trow.playing').forEach(r => {
     if (r.dataset.rel !== cur) {
       r.classList.remove('playing');
-      const i = [...r.parentNode.children].filter(x => x.classList.contains('trow')).indexOf(r);
+      // 序号必须用完整列表的位置：DOM 里只有分块渲染出的那一部分，
+      // 按 DOM 兄弟节点算序号会在列表很长时错位
+      const idxInList = listContext.indexOf(r.dataset.rel);
+      const n = idxInList >= 0 ? idxInList + 1
+        : [...r.parentNode.children].filter(x => x.classList.contains('trow')).indexOf(r) + 1;
       const idx = r.querySelector('.t-idx');
-      if (idx) idx.innerHTML = `<span>${i + 1}</span>`;
+      if (idx && !selMode) idx.innerHTML = `<span>${n}</span>`;
     }
   });
   if (cur) {
@@ -541,11 +597,14 @@ function bindListEvents(listEl, ctx = {}) {
 }
 
 function refreshList() {
+  // 先记住光标位置：重渲染会换掉输入框，不记的话光标会跳到末尾
+  const inp = document.querySelector('.search-wrap input');
+  const sel = inp ? { start: inp.selectionStart, end: inp.selectionEnd } : null;
   // 必须走 renderContent()（它会先清空容器）。
   // 之前在歌曲页直接调 renderSongs()，而 renderSongs 只往容器里 append、不清空，
   // 结果每敲一个字符就往页面后面追加一整份视图 —— 出现两个搜索框、两份列表。
   renderContent();
-  restoreSearchFocus();
+  restoreSearchFocus(sel);
 }
 
 export function toggleLike(t) {
@@ -723,9 +782,8 @@ function renderAlbums() {
   const frag = document.createDocumentFragment();
   const head = document.createElement('div');
   head.className = 'view-head';
-  head.innerHTML = `<h2>专辑</h2><div class="search-wrap" style="max-width:280px">${icon('search')}<input placeholder="搜索专辑" value="${esc(nav.search)}"></div>`;
-  const albumSearch = head.querySelector('input');
-  bindSearch(albumSearch, (v) => { nav.search = v; searchFocus = true; renderContent(); restoreSearchFocus(); });
+  head.innerHTML = `<h2>专辑</h2>`;
+  mountSearch(head, '搜索专辑', () => { renderContent(); restoreSearchFocus(); }, { style: 'max-width:280px' });
   frag.appendChild(head);
   if (!scanner.hasSource()) { frag.appendChild(scanner.pendingRootCount() ? reconnectSource() : emptySource()); contentEl.appendChild(frag); return; }
 
@@ -745,7 +803,7 @@ function renderAlbumCard(a) {
   const card = document.createElement('div');
   card.className = 'acard';
   card.innerHTML = `<div class="name">${esc(a.album)}</div><div class="sub">${esc(a.artist)} · ${a.tracks.length}首</div>`;
-  card.insertBefore(phNode(a.key, a.tracks[0].rel, extOf(a.tracks[0].name), 'art', 'disc'), card.firstChild);
+  card.insertBefore(phNode(a.key, a.tracks[0].rel, 'art', 'disc'), card.firstChild);
   card.addEventListener('click', () => { nav.detail = { type: 'album', key: a.key, title: a.album }; render(); });
   return card;
 }
@@ -762,7 +820,6 @@ function renderAlbumDetail() {
   const d = nav.detail;
   const albums = albumsOf(tracks);
   const a = albums.find(x => x.key === d.key);
-  contentEl.innerHTML = '';
   if (!a) { contentEl.appendChild(emptyList('专辑不存在')); return; }
   const sorted = [...a.tracks].sort((x, y) => (x.discNo ?? 1) - (y.discNo ?? 1) || (x.trackNo ?? 999) - (y.trackNo ?? 999) || collator.compare(x.title, y.title));
 
@@ -773,18 +830,13 @@ function renderAlbumDetail() {
       <h2>${esc(a.album)}</h2>
       <div class="meta"><span class="link-artist" style="cursor:pointer;text-decoration:underline dotted">${esc(a.artist)}</span>${a.year ? ' · ' + a.year : ''} · ${a.tracks.length}首 · ${fmtTime(a.dur)}</div>
     </div>`;
-  head.insertBefore(phNode(a.key, sorted[0].rel, extOf(sorted[0].name), 'art', 'disc', 'detail'), head.firstChild);
+  head.insertBefore(phNode(a.key, sorted[0].rel, 'art', 'disc', 'detail'), head.firstChild);
   head.querySelector('.link-artist').addEventListener('click', () => { nav.detail = { type: 'artist', key: a.artist, title: a.artist }; render(); });
   contentEl.appendChild(head);
 
-  const actions = document.createElement('div');
-  actions.className = 'detail-actions';
-  actions.innerHTML = `<button class="btn" id="aPlay">${icon('play')}播放</button><button class="btn ghost" id="aShuffle">${icon('shuffle')}随机播放</button>`;
-  contentEl.appendChild(actions);
   const rels = sorted.map(t => t.rel);
   listContext = rels;
-  actions.querySelector('#aPlay').addEventListener('click', () => player.playRels(rels, rels[0]));
-  actions.querySelector('#aShuffle').addEventListener('click', () => player.playShuffled(rels));
+  detailActions(rels);
 
   const listEl = document.createElement('div');
   listEl.className = 'track-list';
@@ -800,9 +852,8 @@ function renderArtists() {
   const frag = document.createDocumentFragment();
   const head = document.createElement('div');
   head.className = 'view-head';
-  head.innerHTML = `<h2>歌手</h2><div class="search-wrap" style="max-width:280px">${icon('search')}<input placeholder="搜索歌手" value="${esc(nav.search)}"></div>`;
-  const artistSearch = head.querySelector('input');
-  bindSearch(artistSearch, (v) => { nav.search = v; searchFocus = true; renderContent(); restoreSearchFocus(); });
+  head.innerHTML = `<h2>歌手</h2>`;
+  mountSearch(head, '搜索歌手', () => { renderContent(); restoreSearchFocus(); }, { style: 'max-width:280px' });
   frag.appendChild(head);
   if (!scanner.hasSource()) { frag.appendChild(scanner.pendingRootCount() ? reconnectSource() : emptySource()); contentEl.appendChild(frag); return; }
 
@@ -818,23 +869,26 @@ function renderArtists() {
   if (!artists.length) { frag.appendChild(emptyList('没有找到歌手')); contentEl.appendChild(frag); return; }
   const list = document.createElement('div');
   list.className = 'track-list';
-  for (const a of artists) {
-    const row = document.createElement('div');
-    row.className = 'arow';
-    const grad = gradFor(a.name);
-    row.innerHTML = `<div class="avatar" style="background:${grad}">${esc(a.name.slice(0, 1).toUpperCase())}</div>
-      <div style="flex:1;min-width:0"><div class="name">${esc(a.name)}</div><div class="sub">${a.albums.size} 张专辑 · ${a.tracks.length} 首</div></div>${icon('back')}`;
-    row.addEventListener('click', () => { nav.detail = { type: 'artist', key: a.name, title: a.name }; render(); });
-    list.appendChild(row);
-  }
   frag.appendChild(list);
   contentEl.appendChild(frag);
+  // 分块渲染：上千位歌手时一次性建全部行会明显掉帧
+  const chunk = makeChunkList(list, renderArtistRow);
+  chunk.reset(artists);
+}
+
+function renderArtistRow(a) {
+  const row = document.createElement('div');
+  row.className = 'arow';
+  const grad = gradFor(a.name);
+  row.innerHTML = `<div class="avatar" style="background:${grad}">${esc(a.name.slice(0, 1).toUpperCase())}</div>
+      <div style="flex:1;min-width:0"><div class="name">${esc(a.name)}</div><div class="sub">${a.albums.size} 张专辑 · ${a.tracks.length} 首</div></div>${icon('back')}`;
+  row.addEventListener('click', () => { nav.detail = { type: 'artist', key: a.name, title: a.name }; render(); });
+  return row;
 }
 
 function renderArtistDetail() {
   const name = nav.detail.key;
   const list = tracks.filter(t => t.artist === name || t.albumArtist === name);
-  contentEl.innerHTML = '';
   if (!list.length) { contentEl.appendChild(emptyList('歌手不存在')); return; }
   const sorted = sortTracks(list, 'album', 'asc');
 
@@ -845,14 +899,9 @@ function renderArtistDetail() {
     <div class="info"><div class="kind">歌手</div><h2>${esc(name)}</h2>
     <div class="meta">${new Set(list.map(t => t.albumKey)).size} 张专辑 · ${list.length} 首</div></div>`;
   contentEl.appendChild(head);
-  const actions = document.createElement('div');
-  actions.className = 'detail-actions';
-  actions.innerHTML = `<button class="btn" id="aPlay">${icon('play')}播放</button><button class="btn ghost" id="aShuffle">${icon('shuffle')}随机播放</button>`;
-  contentEl.appendChild(actions);
   const rels = sorted.map(t => t.rel);
   listContext = rels;
-  actions.querySelector('#aPlay').addEventListener('click', () => player.playRels(rels, rels[0]));
-  actions.querySelector('#aShuffle').addEventListener('click', () => player.playShuffled(rels));
+  detailActions(rels);
 
   const listEl = document.createElement('div');
   listEl.className = 'track-list';
@@ -864,7 +913,6 @@ function renderArtistDetail() {
 
 
 // ---------- 文件夹视图 ----------
-const dirOfRel = (rel) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '');
 /** 目录路径的显示名：顶层可能是附加根的 key，映射成文件夹名 */
 function folderDisplayName(path) {
   if (!path) return '音乐文件夹';
@@ -879,7 +927,7 @@ function folderEntries(path) {
   const dirs = new Map();
   const items = [];
   for (const t of tracks) {
-    const d = dirOfRel(t.rel);
+    const d = dirOf(t.rel);
     if (d === path) { items.push(t); continue; }
     if (path ? !d.startsWith(path + '/') : !d) continue;
     const rest = path ? d.slice(path.length + 1) : d;
@@ -895,7 +943,7 @@ function folderRow(childPath, count) {
   row.className = 'arow';
   row.innerHTML = `<div class="avatar" style="background:${gradFor(childPath || '?')}">${icon('folder')}</div>
     <div style="flex:1;min-width:0"><div class="name">${esc(name)}</div><div class="sub">${count} 首</div></div>${icon('back')}`;
-  row.addEventListener('click', () => { nav.detail = { type: 'folder', path: childPath, title: name }; render(); });
+  row.addEventListener('click', () => { nav.detail = { type: 'folder', path: childPath, key: childPath, title: name }; render(); });
   return row;
 }
 
@@ -951,10 +999,9 @@ function renderFolders() {
 
 function renderFolderDetail() {
   const d = nav.detail;
-  contentEl.innerHTML = '';
   const { dirs, items } = folderEntries(d.path);
   const relsUnder = tracks
-    .filter(t => { const dd = dirOfRel(t.rel); return dd === d.path || dd.startsWith(d.path + '/'); })
+    .filter(t => { const dd = dirOf(t.rel); return dd === d.path || dd.startsWith(d.path + '/'); })
     .sort((a, b) => collator.compare(a.rel, b.rel))
     .map(t => t.rel);
   listContext = items.map(t => t.rel);
@@ -997,7 +1044,6 @@ function fmtHours(ms) {
 }
 
 function renderStats() {
-  contentEl.innerHTML = '';
   const wrap = document.createElement('div');
   wrap.className = 'settings';
   const totalDur = tracks.reduce((a, t) => a + (t.duration || 0), 0);
@@ -1075,7 +1121,6 @@ function renderStats() {
 
 function renderSmartDetail() {
   const d = nav.detail;
-  contentEl.innerHTML = '';
   let list;
   if (d.key === 'top') list = tracks.filter(t => (t.playCount || 0) > 0).sort((a, b) => b.playCount - a.playCount);
   else if (d.key === 'new') list = [...tracks].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)).slice(0, 200);
@@ -1121,8 +1166,8 @@ function renderPlaylists() {
     const card = document.createElement('div');
     card.className = 'plcard';
     card.innerHTML = `<div class="cover" style="background:${c.grad}">${icon(c.ic)}</div>
-      <div style="flex:1;min-width:0"><div class="name">${esc(c.name)}</div><div class="sub">${esc(c.sub)}</div></div>
-      <button class="icon-btn small pl-more" aria-label="更多">${icon('more')}</button>`;
+      <div style="flex:1;min-width:0"><div class="name" title="${esc(c.name)}">${esc(c.name)}</div><div class="sub">${esc(c.sub)}</div></div>
+      ${c.pl ? `<button class="icon-btn small pl-more" aria-label="更多">${icon('more')}</button>` : ''}`;
     card.addEventListener('click', (e) => {
       if (e.target.closest('.pl-more')) {
         const r = e.target.closest('.pl-more').getBoundingClientRect();
@@ -1148,7 +1193,6 @@ function renderPlaylists() {
 
 function renderPlaylistDetail() {
   const d = nav.detail;
-  contentEl.innerHTML = '';
   let rels;
   let ctx = {};
   if (d.key === '__liked') rels = tracks.filter(t => t.liked).sort((a, b) => (b.likedAt || 0) - (a.likedAt || 0)).map(t => t.rel);
@@ -1167,19 +1211,13 @@ function renderPlaylistDetail() {
   head.innerHTML = `<div class="ph" style="background:${gradFor(d.key)}">${icon('playlist')}</div>
     <div class="info"><div class="kind">播放列表</div><h2>${esc(d.title)}</h2><div class="meta">${items.length} 首</div></div>`;
   contentEl.appendChild(head);
-  const actions = document.createElement('div');
-  actions.className = 'detail-actions';
-  actions.innerHTML = `<button class="btn" id="aPlay" ${items.length ? '' : 'disabled style="opacity:.5"'}>${icon('play')}播放</button>
-    <button class="btn ghost" id="aShuffle" ${items.length ? '' : 'disabled style="opacity:.5"'}>${icon('shuffle')}随机播放</button>`;
-  contentEl.appendChild(actions);
-  actions.querySelector('#aPlay').addEventListener('click', () => player.playRels(rels, rels[0]));
-  actions.querySelector('#aShuffle').addEventListener('click', () => player.playShuffled(rels));
+  detailActions(rels);
 
   if (!items.length) { contentEl.appendChild(emptyList('列表为空')); return; }
   const listEl = document.createElement('div');
   listEl.className = 'track-list';
   contentEl.appendChild(listEl);
-  const c = makeChunkList(listEl, (t, i) => renderTrackRow(t, i));
+  const c = makeChunkList(listEl, renderTrackRow);
   c.reset(items);
   bindListEvents(listEl, ctx);
 }
@@ -1202,7 +1240,6 @@ function eqPresetOf(gains) {
 }
 
 function renderSettings() {
-  contentEl.innerHTML = '';
   const p = prefs();
   const supportsFSA = 'showDirectoryPicker' in window;
   // 多文件夹列表（主文件夹不可移除，只能更换）
@@ -1303,7 +1340,8 @@ function renderSettings() {
     const b = e.target.closest('[data-t]');
     if (!b) return;
     setPref('theme', b.dataset.t);
-    import('./prefs.js').then(m => m.applyTheme(b.dataset.t)).then(() => ambient.syncTheme());
+    applyTheme(b.dataset.t);
+    ambient.syncTheme();
     renderContent();
   });
   // 文件夹
@@ -1338,8 +1376,11 @@ function renderSettings() {
     if (g) { setPref('eqGains', [...g]); eq.applyGains(g, prefs().eqOn); renderContent(); }
   });
   wrap.querySelectorAll('#eqSliders input').forEach(inp => {
+    // 填充进度必须靠 paintRange 写 --p，否则 5 个均衡器滑块永远显示为空槽
+    paintRange(inp);
     inp.addEventListener('input', () => {
       eq.setGain(Number(inp.dataset.band), Number(inp.value));
+      paintRange(inp);
       const sel = wrap.querySelector('#eqPreset');
       sel.value = eqPresetOf(prefs().eqGains);
     });
@@ -1376,47 +1417,64 @@ function renderSettings() {
       if (!(await confirmDialog('导入备份', `格式 v${data.version} · ${pls.length} 个播放列表 · ${bts.length} 首歌的喜欢/播放记录。将按稳定曲目 ID 合并进当前媒体库。`, '导入'))) return;
 
       const idToTrack = new Map(tracks.filter(t => t.id).map(t => [String(t.id), t]));
-      const metaToTrack = new Map(tracks.filter(t => t.title || t.artist).map(t => [metaKeyOf(t), t]));
+      // 元数据回退：同名同长的曲目可能有多条（现场版/不同专辑），
+      // 命中多条时不能随便挑一条 —— 只在唯一匹配时才用
+      const metaBuckets = new Map();
+      for (const t of tracks.filter(t => t.title || t.artist)) {
+        const k = metaKeyOf(t);
+        if (!metaBuckets.has(k)) metaBuckets.set(k, []);
+        metaBuckets.get(k).push(t);
+      }
+      const metaToTrack = new Map([...metaBuckets].filter(([, v]) => v.length === 1).map(([k, v]) => [k, v[0]]));
       const idToRel = new Map(tracks.filter(t => t.id).map(t => [String(t.id), t.rel]));
 
       for (const pl of pls) {
         if (!pl || !pl.id) continue;
+        const local = playlists.find(p => p.id === String(pl.id));
         const rels = [];
+        const add = (r) => { if (r && !rels.includes(r)) rels.push(r); };
+        // 本地已有条目优先保留：导入是「合并恢复」，不能把本地多出来的歌清空
+        for (const r of (local?.rels || [])) add(String(r));
         for (const tid of (Array.isArray(pl.trackIds) ? pl.trackIds : [])) {
-          const rel = idToRel.get(String(tid));
-          if (rel && !rels.includes(rel)) rels.push(rel);
+          add(idToRel.get(String(tid)));
         }
         for (const r of (Array.isArray(pl.rels) ? pl.rels : [])) {
-          if (byRel.has(String(r)) && !rels.includes(String(r))) rels.push(String(r));
+          if (byRel.has(String(r))) add(String(r));
         }
         await db.putPlaylist({ id: String(pl.id), name: String(pl.name || '未命名'), rels, created: pl.created || Date.now(), trackIds: rels.map(r => byRel.get(r)?.id).filter(Boolean) });
       }
 
-      let applied = 0;
+      let applied = 0, unmatched = 0;
+      const changedTracks = [];
       for (const b of bts) {
         if (!b) continue;
         const t = (b.id && idToTrack.get(String(b.id)))
           || (b.rel && byRel.get(String(b.rel)))
           || ((b.title || b.artist) && metaToTrack.get(metaKeyOf(b)))
           || null;
-        if (!t) continue;
+        if (!t) { unmatched++; continue; }
         if (b.liked) { t.liked = true; if (b.likedAt && !t.likedAt) t.likedAt = b.likedAt; }
         t.playCount = Math.max(t.playCount || 0, b.playCount || 0);
         const lp = Math.max(t.lastPlayed || 0, b.lastPlayed || 0);
         t.lastPlayed = lp || undefined;
         if (b.addedAt && (t.addedAt == null || b.addedAt < t.addedAt)) t.addedAt = b.addedAt;
         if (!t.id) t.id = trackIdOf(t);
+        changedTracks.push(t);
         applied++;
       }
-      if (applied) await db.bulkPutTracks([...byRel.values()]);
+      // 只写被改动的曲目：整库回写会按曲库规模线性放大事务体积
+      if (changedTracks.length) await db.bulkPutTracks(changedTracks);
       if (typeof data.listenMs === 'number') player.mergeListenMs(data.listenMs);
       if (data.prefs && typeof data.prefs === 'object') {
         for (const k of Object.keys(DEFAULTS)) if (k in data.prefs) setPref(k, data.prefs[k]);
-        import('./prefs.js').then(m => m.applyTheme(prefs().theme));
+        applyTheme(prefs().theme);
+        ambient.syncTheme();   // 玻璃主题要同步启用背景画布，只换 CSS 变量是不够的
       }
       await loadFromDB();
       renderContent();
-      toast(`已导入：${pls.length} 个播放列表、${applied} 首歌的记录`);
+      const parts = [`${pls.length} 个播放列表`, `${applied} 首歌的记录`];
+      if (unmatched) parts.push(`${unmatched} 首未匹配到本机曲目`);
+      toast(`已导入：${parts.join('、')}`);
     });
     inp.click();
   });
@@ -1520,6 +1578,10 @@ function pickFiles() {
 
 export async function rescanAndRefresh(showToast = true) {
   const r = await scanner.scan();
+  if (r.skipped) {
+    if (showToast) toast('扫描正在进行中，请稍候');
+    return r;
+  }
   if (r.blocked) {
     reconnectNeeded = true;
     render();

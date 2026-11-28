@@ -3,19 +3,22 @@
 import * as db from './db.js';
 import { decodeKRC } from './lyrics.js';
 import { trackIdOf } from './backup.js';
+import { extOf, dirOf, nameOf } from './util.js';
 
 // 元数据解析器按需加载（首次扫描时才拉取），避免拖慢启动
 let _parseTrackMeta = null;
-async function parseMeta(file, ext, opts) {
+async function parseMeta(file, opts) {
   if (!_parseTrackMeta) {
     const mod = await import('./metadata.js');
     _parseTrackMeta = mod.parseTrackMeta;
   }
-  return _parseTrackMeta(file, ext, opts);
+  return _parseTrackMeta(file, opts);
 }
 
 export const AUDIO_EXTS = new Set(['mp3', 'flac', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'wav', 'webm']);
 const SKIP_DIRS = new Set(['system volume information', '$recycle.bin', 'recycled', 'lost.dir', 'node_modules']);
+// 曲目状态的存放前缀：曲库被换源或清空后，喜欢与播放统计从 kv 里恢复
+const STATE_PREFIX = 'trkstate:';
 
 export const state = {
   mode: null,        // 'fsa' | 'files'
@@ -35,10 +38,6 @@ let progressCb = null;
 export const onProgress = (cb) => { progressCb = cb; };
 const report = (phase, done, total) => { try { progressCb && progressCb({ phase, done, total }); } catch { } };
 
-const extOf = (name) => {
-  const i = name.lastIndexOf('.');
-  return i >= 0 ? name.slice(i + 1).toLowerCase() : '';
-};
 const baseOf = (name) => {
   const i = name.lastIndexOf('.');
   return i >= 0 ? name.slice(0, i) : name;
@@ -97,8 +96,6 @@ export function setFiles(fileList) {
 
 // ---------- 歌词匹配 ----------
 const isLyric = (name) => extOf(name) === 'lrc' || extOf(name) === 'krc';
-const dirOf = (rel) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '');
-const nameOf = (rel) => (rel.includes('/') ? rel.slice(rel.lastIndexOf('/') + 1) : rel);
 
 // 酷狗 KRC 命名：歌名-<32位hex>-<数字>-<8位hex>.krc，匹配前必须剥掉
 const KUGOU_HASH = /-[0-9a-f]{32}-\d+-[0-9a-f]{8}$/;
@@ -180,14 +177,18 @@ async function* walkFsa(dir, prefix = '', depth = 0) {
 }
 
 export async function scan() {
-  if (state.scanning) return { added: 0, updated: 0, removed: 0, failed: 0 };
+  // 正在扫描时直接返回 skipped：调用方据此提示「扫描进行中」，
+  // 而不是拿一份全 0 的结果去提示「新增 0 首」
+  if (state.scanning) return { skipped: true, added: 0, updated: 0, removed: 0, failed: 0 };
   if (state.mode === 'fsa' && !state.roots.length) return { added: 0, updated: 0, removed: 0, failed: 0 };
   if (state.mode === 'files' && state.files.size === 0 && !state.roots.length) return { added: 0, updated: 0, removed: 0, failed: 0 };
   // FSA 下要求所有根都已授权：部分授权时扫描会导致未授权根的曲目被当成「已删除」
   if (state.mode === 'fsa') {
     for (const r of state.roots) {
       if (r.handle.queryPermission) {
-        const p = await r.handle.queryPermission({ mode: 'read' });
+        // 必须加超时：失效句柄的 queryPermission 可能永不返回，
+        // 挂住会让「重新扫描」无响应、启动时的后台扫描也停在这一步。
+        const p = await withTimeout(r.handle.queryPermission({ mode: 'read' }), 2000, 'prompt');
         if (p !== 'granted') return { blocked: true, added: 0, updated: 0, removed: 0, failed: 0 };
       }
     }
@@ -222,13 +223,20 @@ export async function scan() {
     // 2. 与数据库对比（新文件直接解析；已有文件先 stat 出 sig，变了才重新解析）
     const existing = await db.getAllTracks();
     const existingMap = new Map(existing.map(t => [t.rel, t]));
+    // 历史状态（喜欢 / 播放统计）：曲库被换源或清空后靠它恢复
+    const savedStates = new Map();
+    try {
+      for (const row of await db.getAllKv()) {
+        if (row.k && row.k.startsWith(STATE_PREFIX)) savedStates.set(row.k.slice(STATE_PREFIX.length), row.v);
+      }
+    } catch { /* 读不到就当没有历史状态 */ }
     const toParse = [];
     const removed = [];
     for (const rel of found.keys()) {
       toParse.push({ rel, isNew: !existingMap.has(rel) });
     }
     for (const t of existing) {
-      if (!found.has(t.rel)) removed.push(t.rel);
+      if (!found.has(t.rel)) removed.push(t);
     }
 
     let done = 0, failed = 0, added = 0, updated = 0;
@@ -245,8 +253,17 @@ export async function scan() {
           if (!file) { failed++; continue; }
           const sig = `${file.size}|${file.lastModified || 0}`;
           const old = existingMap.get(item.rel);
-          if (!item.isNew && old && old.sig === sig) { done++; continue; } // 未变更，跳过
-          const meta = await parseMeta(file, extOf(item.rel));
+          if (!item.isNew && old && old.sig === sig) {
+            // 文件没变，但新放进来的同名歌词文件要能生效（否则歌词永远不出现）
+            const lrc = state.lrcMap.get(item.rel) || undefined;
+            if ((old.lrc || undefined) !== lrc) {
+              old.lrc = lrc;
+              changed.push(old);
+              updated++;
+            }
+            done++; continue;   // 未变更，跳过
+          }
+          const meta = await parseMeta(file);
           const name = item.rel.split('/').pop();
           const base = name.replace(/\.[^.]+$/, '');
           // 无标签时按 "歌手 - 标题" 或文件名
@@ -269,7 +286,6 @@ export async function scan() {
             year: meta.year ?? undefined,
             genre: meta.genre || undefined,
             duration: meta.duration ?? undefined,
-            hasArt: undefined,
             lrc: state.lrcMap.get(item.rel) || undefined,
             addedAt: old ? old.addedAt : Date.now(),
             liked: old ? old.liked : false,
@@ -278,6 +294,13 @@ export async function scan() {
           };
           track.albumKey = albumKeyOf(track);
           track.id = (old && old.id) || trackIdOf(track);
+          // 恢复历史状态：换源/清库后重新出现的同一首歌，喜欢与播放统计要回来
+          const saved = savedStates.get(track.id);
+          if (saved) {
+            if (saved.liked) { track.liked = true; track.likedAt = track.likedAt || saved.likedAt; }
+            track.playCount = Math.max(track.playCount || 0, saved.playCount || 0);
+            track.lastPlayed = Math.max(track.lastPlayed || 0, saved.lastPlayed || 0) || undefined;
+          }
           changed.push(track);
           if (item.isNew) added++; else updated++;
         } catch (e) {
@@ -291,18 +314,47 @@ export async function scan() {
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, toParse.length || 1) }, worker));
 
     // 3. 写库
+    // 写库前先合并易变字段：扫描期间播放计数/喜欢可能刚被更新过，
+    // 直接用扫描开始时的快照覆写会把播放次数写回旧值
+    if (changed.length) {
+      const latest = await db.getTracksByRels(changed.map(t => t.rel));
+      for (let i = 0; i < changed.length; i++) {
+        const cur = latest[i];
+        const t = changed[i];
+        if (!cur) continue;
+        if (cur.liked) { t.liked = true; t.likedAt = t.likedAt || cur.likedAt; }
+        t.playCount = Math.max(t.playCount || 0, cur.playCount || 0);
+        t.lastPlayed = Math.max(t.lastPlayed || 0, cur.lastPlayed || 0) || undefined;
+      }
+    }
     await db.bulkPutTracks(changed);
-    if (removed.length) await db.deleteTracks(removed);
+    if (removed.length) {
+      // 删除前把状态存进 kv：换源或清库不该让喜欢与播放统计一起消失
+      const states = {};
+      for (const t of removed) {
+        if (!t.id) continue;
+        if (!t.liked && !t.playCount && !t.lastPlayed) continue;
+        states[STATE_PREFIX + t.id] = {
+          liked: !!t.liked, likedAt: t.likedAt, playCount: t.playCount || 0, lastPlayed: t.lastPlayed || 0,
+        };
+      }
+      if (Object.keys(states).length) await db.kvSetMany(states);
+      await db.deleteTracks(removed.map(t => t.rel));
+    }
 
-    // 4. 清理孤儿封面
-    try {
-      const kept = new Set(changed.map(t => t.albumKey));
-      const all = await db.getAllTracks();
-      for (const t of all) kept.add(t.albumKey);
-      const artKeys = await db.getAllArtKeys();
-      const orphan = artKeys.filter(k => !kept.has(k));
-      if (orphan.length) await db.deleteArt(orphan);
-    } catch { /* 非关键 */ }
+    // 4. 清理孤儿封面：只在真的有曲目被移除时才做。
+    // 以前每次扫描都全表读一遍（万级曲库瞬时几十 MB + 全表 IO），而多数扫描什么都没删
+    if (removed.length) {
+      try {
+        const goneKeys = new Set(removed.map(t => t.albumKey));
+        const kept = new Set();
+        for (const t of existing) if (!goneKeys.has(t.albumKey)) kept.add(t.albumKey);
+        for (const t of changed) kept.add(t.albumKey);
+        const artKeys = await db.getAllArtKeys();
+        const orphan = artKeys.filter(k => !kept.has(k));
+        if (orphan.length) await db.deleteArt(orphan);
+      } catch { /* 非关键 */ }
+    }
 
     report('done', 1, 1);
     state.lastScanAt = Date.now();
@@ -316,8 +368,9 @@ export async function scan() {
 export async function getFile(rel) {
   if (state.mode === 'files') return state.files.get(rel) || null;
   if (state.mode === 'fsa' && state.roots.length) {
-    // 附加文件夹的 rel 带 key 前缀（root:<uuid>/path），先定位所属根
-    let root = state.roots[0];
+    // 附加文件夹的 rel 带 key 前缀（root:<uuid>/path），先定位所属根；
+    // 无前缀的 rel 属于主目录，主目录必须排在 roots[0]
+    let root = state.roots.find(r => r.key === 'musicDir') || state.roots[0];
     let path = rel;
     for (const r of state.roots) {
       if (r.key === 'musicDir') continue;
@@ -416,7 +469,10 @@ export async function authorizeSavedHandle() {
   const rec = pending[0];
   const perm = await withTimeout(rec.handle.requestPermission({ mode: 'read' }), 10000, 'denied');
   if (perm !== 'granted') return false;
-  state.roots.push({ key: rec.key, handle: rec.handle, name: rec.handle.name || '附加文件夹' });
+  // 主目录必须置首：getFile() 默认按 roots[0] 解析无前缀的 rel，
+  // 若主目录排在附加目录之后，它的曲目会被解析到错误的根上（读不到文件）
+  if (rec.key === 'musicDir') state.roots.unshift({ key: rec.key, handle: rec.handle, name: rec.handle.name || '音乐文件夹' });
+  else state.roots.push({ key: rec.key, handle: rec.handle, name: rec.handle.name || '附加文件夹' });
   state.savedHandles = pending.slice(1);
   state.mode = 'fsa';
   dirCache.clear();

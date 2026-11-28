@@ -10,8 +10,13 @@ import * as views from './views.js';
 
 let els = {};        // 容器元素
 let R = {};          // 缓存的 DOM 引用（避免每帧 querySelector）
-let draggingSeek = false;
+// 正在拖动的进度条：每条滑块独立跟踪。
+// 以前是一个共享标志且只在 change 里复位 —— 指针在元素外松开或被取消时
+// 标志会永远为 true，进度条与时间显示就再也不动了。
+const seekDragging = new WeakSet();
 let lrc = [], lrcActive = -1, lrcLines = [];
+let lrcRel = '';                 // 当前已渲染歌词对应的曲目
+const lrcCache = new Map();      // rel -> 解析好的歌词行（同一首歌不重复读文件）
 let lrcRaf = 0;        // 歌词逐行填充的驱动帧
 let scrollRaf = 0;     // 歌词自定义缓动滚动
 let vizRaf = 0;
@@ -72,7 +77,6 @@ function cacheRefs() {
   };
 }
 
-const extOf = (name) => { const i = (name || '').lastIndexOf('.'); return i >= 0 ? name.slice(i + 1) : ''; };
 
 // ---------- 底部播放条 ----------
 function buildPlaybar() {
@@ -141,12 +145,16 @@ function buildPlaybar() {
 }
 
 function bindSeek(input) {
-  input.addEventListener('input', () => { draggingSeek = true; paintRange(input); });
+  const end = () => seekDragging.delete(input);
+  input.addEventListener('input', () => { seekDragging.add(input); paintRange(input); });
   input.addEventListener('change', () => {
     player.seek((Number(input.value) / 1000) * player.duration());
-    draggingSeek = false;
+    end();
   });
-  input.addEventListener('pointerdown', () => { draggingSeek = true; });
+  input.addEventListener('pointerdown', () => { seekDragging.add(input); });
+  input.addEventListener('pointerup', end);
+  input.addEventListener('pointercancel', end);
+  input.addEventListener('blur', end);
 }
 function bindVol(input) {
   input.addEventListener('input', () => { player.setVolume(Number(input.value) / 100); paintRange(input); });
@@ -177,7 +185,7 @@ function updatePlaybar() {
       ph.dataset.key = t.albumKey;
       ph.innerHTML = icon('note');
       slot.replaceChildren(ph);
-      art.getArt(t.albumKey, t.rel, extOf(t.name)).then(r => {
+      art.getArt(t.albumKey, t.rel).then(r => {
         if (r && slot.contains(ph)) {
           const img = document.createElement('img');
           img.className = 'thumb';
@@ -342,7 +350,7 @@ function updateTrack() {
   const img = els.np.querySelector('#npArt');
   ph.style.background = gradFor(t.albumKey);
   img.hidden = true; ph.hidden = false;
-  art.getArt(t.albumKey, t.rel, extOf(t.name)).then(r => {
+  art.getArt(t.albumKey, t.rel).then(r => {
     if (player.getCurrent() !== t) return;
     if (r) {
       img.src = r.url;
@@ -393,20 +401,20 @@ function updateTime(force = false) {
   const now = performance.now();
   const npOpen = isNPOpen();
 
-  if (!draggingSeek) {
-    if (dur > 0) {
-      const v = Math.round((cur / dur) * 1000);
-      if (R.barSeek.value !== String(v)) {
-        R.barSeek.value = v;
-        paintRange(R.barSeek);
-      }
-      if (npOpen && R.npSeek.value !== String(v)) {
-        R.npSeek.value = v;
-        paintRange(R.npSeek);
-      }
+  const barDrag = seekDragging.has(R.barSeek);
+  const npDrag = seekDragging.has(R.npSeek);
+  if (dur > 0) {
+    const v = Math.round((cur / dur) * 1000);
+    if (!barDrag && R.barSeek.value !== String(v)) {
+      R.barSeek.value = v;
+      paintRange(R.barSeek);
     }
-    R.barProgress.style.width = dur > 0 ? `${(cur / dur) * 100}%` : '0%';
+    if (npOpen && !npDrag && R.npSeek.value !== String(v)) {
+      R.npSeek.value = v;
+      paintRange(R.npSeek);
+    }
   }
+  if (!barDrag) R.barProgress.style.width = dur > 0 ? `${(cur / dur) * 100}%` : '0%';
 
   if (force || now - lastSeekUpdate > 250) {
     lastSeekUpdate = now;
@@ -423,15 +431,27 @@ function updateTime(force = false) {
 
 // ---------- 歌词 ----------
 async function loadLyrics() {
-  lrc = []; lrcActive = -1; lrcLines = [];
   const t = player.getCurrent();
   const box = R.npLyrics;
-  if (!t) { box.innerHTML = '<div class="lrc-empty"></div>'; return; }
-  if (!prefs().lyricsOn) { box.innerHTML = '<div class="lrc-empty"></div>'; return; }
+  if (!t) { lrc = []; lrcRel = ''; box.innerHTML = '<div class="lrc-empty"></div>'; return; }
+  if (!prefs().lyricsOn) { lrc = []; lrcRel = ''; box.innerHTML = '<div class="lrc-empty"></div>'; return; }
+  // 同一首歌：既不重读文件也不重建 DOM（否则每次 play 事件都把卡拉OK 进度清零）
+  if (t.rel === lrcRel && lrc.length) { ensureLrcLoop(); return; }
   box.innerHTML = '<div class="lrc-empty">加载歌词…</div>';
-  const text = await scanner.getLrcText(t.rel);
-  if (player.getCurrent() !== t) return;
-  lrc = parseLyrics(text);
+  let lines = lrcCache.get(t.rel);
+  if (!lines) {
+    const text = await scanner.getLrcText(t.rel);
+    if (player.getCurrent() !== t) return;
+    lines = parseLyrics(text);
+    if (lrcCache.size > 50) lrcCache.delete(lrcCache.keys().next().value);
+    lrcCache.set(t.rel, lines);
+  } else if (player.getCurrent() !== t) {
+    return;
+  }
+  lrc = lines;
+  lrcRel = t.rel;
+  lrcActive = -1;
+  lrcLines = [];
   if (!lrc.length) {
     box.innerHTML = '<div class="lrc-empty">暂无歌词<br><span style="font-size:12px">将同名 .lrc / .krc 文件放在音乐同目录即可显示</span></div>';
     return;
@@ -498,6 +518,7 @@ function syncLyrics(t, force = false) {
   if (lrcActive >= 0 && lrcLines[lrcActive]) {
     lrcLines[lrcActive].classList.remove('active');
     lrcLines[lrcActive].style.setProperty('--lp', '0%');
+    lrcLines[lrcActive].__lp = 0;   // 同步复位缓存值，否则回到该行时填充会卡在 0%
   }
   lrcActive = i;
 
@@ -530,8 +551,11 @@ function paintLrcProgress(t) {
   if (!el) return;
   const start = lrc[i].t;
   const next = lrc[i + 1];
+  // KRC 带真实行时长时用它；否则按「下一行起始 - 当前行起始」推算
   // 句与句之间常有几秒空白：跨度上限压到 6s，避免填充慢到看不出来
-  const span = next ? Math.min(6, Math.max(0.35, next.t - start)) : 4;
+  const span = lrc[i].dur
+    ? Math.min(6, Math.max(0.35, lrc[i].dur))
+    : (next ? Math.min(6, Math.max(0.35, next.t - start)) : 4);
   const p = Math.min(1, Math.max(0, (t - start) / span));
   const pct = Math.round(p * 1000) / 10;
   if (el.__lp === pct) return;            // 变化太小就不写样式，省重排
@@ -573,8 +597,14 @@ function updateVizLoop() {
   vizAccent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#2e6b5e';
   const loop = () => {
     eq.drawSpectrum(canvas, vizAccent);
-    if (isNPOpen() && player.isPlaying() && prefs().visualizerOn) vizRaf = requestAnimationFrame(loop);
-    else vizRaf = 0;
+    // 画布不可见时停帧：窄屏下 canvas 是 display:none，
+    // 继续以 60fps 画 1×1 的画布纯属浪费
+    if (isNPOpen() && player.isPlaying() && prefs().visualizerOn
+      && canvas.offsetParent !== null && canvas.clientWidth > 0) {
+      vizRaf = requestAnimationFrame(loop);
+    } else {
+      vizRaf = 0;
+    }
   };
   vizRaf = requestAnimationFrame(loop);
 }
@@ -628,7 +658,10 @@ function updateQueue() {
   }
   list.appendChild(frag);
   const cur = list.querySelector('.q-now');
-  if (cur) cur.scrollIntoView({ block: 'center' });
+  if (cur) {
+    // 不用 scrollIntoView：它会连带滚动所有可滚动祖先（主页面也一起跳）
+    list.scrollTop = Math.max(0, cur.offsetTop - (list.clientHeight - cur.offsetHeight) / 2);
+  }
 }
 
 function queueRow(rel, i, pos) {

@@ -153,9 +153,13 @@ function bindShortcuts() {
     const tag = (e.target.tagName || '').toLowerCase();
     const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable;
     if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+    // 按钮/链接聚焦时，空格与回车要留给控件本身：
+    // 否则「重新扫描」这类按钮按空格会变成切换播放
+    const onControl = tag === 'button' || tag === 'a';
     const hasTrack = !!player.getCurrent();
     switch (e.key) {
       case ' ':
+        if (onControl) break;
         if (hasTrack) { e.preventDefault(); player.toggle(); }
         break;
       case 'ArrowLeft': if (hasTrack) { e.preventDefault(); player.seekBy(-5); } break;

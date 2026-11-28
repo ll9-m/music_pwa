@@ -18,7 +18,14 @@ export function openDB() {
       // v3：番剧库已移除，清理掉 v2 建的 anime 表（版本只能升不能降，不能退回 v2）
       if (db.objectStoreNames.contains('anime')) db.deleteObjectStore('anime');
     };
-    req.onsuccess = () => { _db = req.result; resolve(_db); };
+    // 其他标签页开着旧版本库时会一直阻塞升级：明确报错，别让启动流程无限等待
+    req.onblocked = () => reject(new Error('数据库被其他标签页占用，请关闭其他窗口后重试'));
+    req.onsuccess = () => {
+      _db = req.result;
+      // 其他标签页要升级数据库时必须主动断开，否则它会一直卡在 blocked
+      _db.onversionchange = () => { try { _db.close(); } catch { /* 忽略 */ } _db = null; };
+      resolve(_db);
+    };
     req.onerror = () => reject(req.error);
   });
 }
@@ -39,7 +46,8 @@ const wrap = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result
 
 // ---- tracks ----
 export const getAllTracks = () => tx('tracks', 'readonly', s => wrap(s.getAll()));
-export const getTrack = (rel) => tx('tracks', 'readonly', s => wrap(s.get(rel)));
+// 批量取指定 rel 的最新记录（写库前合并易变字段用，避免整表读）
+export const getTracksByRels = (rels) => tx('tracks', 'readonly', s => Promise.all(rels.map(r => wrap(s.get(r)))));
 export const putTrack = (t) => tx('tracks', 'readwrite', s => s.put(t));
 export const bulkPutTracks = (list) => tx('tracks', 'readwrite', s => { for (const t of list) s.put(t); });
 export const deleteTracks = (rels) => tx('tracks', 'readwrite', s => { for (const r of rels) s.delete(r); });
@@ -58,7 +66,6 @@ export const putPlaylist = (p) => tx('playlists', 'readwrite', s => s.put(p));
 export const deletePlaylist = (id) => tx('playlists', 'readwrite', s => s.delete(id));
 
 // ---- handles (文件夹句柄持久化，支持多文件夹) ----
-export const getHandle = (key) => tx('handles', 'readonly', s => wrap(s.get(key)));
 export const getAllHandles = () => tx('handles', 'readonly', s => wrap(s.getAll()));
 export const putHandle = (key, handle) => tx('handles', 'readwrite', s => s.put({ key, handle }));
 export const deleteHandle = (key) => tx('handles', 'readwrite', s => s.delete(key));
@@ -66,3 +73,5 @@ export const deleteHandle = (key) => tx('handles', 'readwrite', s => s.delete(ke
 // ---- kv (播放状态等) ----
 export const kvGet = (k) => tx('kv', 'readonly', s => wrap(s.get(k)).then(r => r ? r.v : undefined));
 export const kvSet = (k, v) => tx('kv', 'readwrite', s => s.put({ k, v }));
+export const getAllKv = () => tx('kv', 'readonly', s => wrap(s.getAll()));
+export const kvSetMany = (obj) => tx('kv', 'readwrite', s => { for (const [k, v] of Object.entries(obj)) s.put({ k, v }); });

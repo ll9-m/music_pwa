@@ -4,12 +4,12 @@ import { getFile } from './scanner.js';
 
 // 元数据解析器（26KB）按需加载：不扫描时完全不进启动路径
 let _extractPicture = null;
-async function extractPicture(file, ext) {
+async function extractPicture(file) {
   if (!_extractPicture) {
     const mod = await import('./metadata.js');
     _extractPicture = mod.extractPicture;
   }
-  return _extractPicture(file, ext);
+  return _extractPicture(file);
 }
 
 const mem = new Map();      // albumKey -> objectURL | ''(无封面)
@@ -17,7 +17,7 @@ const pending = new Map();  // albumKey -> Promise
 const LRU = [];
 const LRU_MAX = 160;
 
-function touch(key, url) {
+function touch(key) {
   const i = LRU.indexOf(key);
   if (i >= 0) LRU.splice(i, 1);
   LRU.push(key);
@@ -29,16 +29,12 @@ function touch(key, url) {
   }
 }
 
-export function cachedArt(key) {
-  return mem.get(key);
-}
-
 // 返回 { url } 或 null
-export async function getArt(albumKey, rel, ext) {
+export async function getArt(albumKey, rel) {
   if (!albumKey) return null;
   if (mem.has(albumKey)) {
     const u = mem.get(albumKey);
-    touch(albumKey, u);
+    touch(albumKey);
     return u === 'none' ? null : { url: u };
   }
   if (pending.has(albumKey)) {
@@ -51,7 +47,7 @@ export async function getArt(albumKey, rel, ext) {
       const rec = await db.getArt(albumKey);
       if (rec && rec.blob) {
         const url = URL.createObjectURL(rec.blob);
-        mem.set(albumKey, url); touch(albumKey, url);
+        mem.set(albumKey, url); touch(albumKey);
         return { url };
       }
     } catch { /* 忽略 */ }
@@ -59,20 +55,20 @@ export async function getArt(albumKey, rel, ext) {
     try {
       const file = await getFile(rel);
       if (file) {
-        const pic = await extractPicture(file, ext);
+        const pic = await extractPicture(file);
         if (pic) {
           const thumb = await makeThumb(pic);
           const blob = thumb || pic;
           try { await db.putArt(albumKey, blob); } catch { /* 存储满则仅内存 */ }
           const url = URL.createObjectURL(blob);
-          mem.set(albumKey, url); touch(albumKey, url);
+          mem.set(albumKey, url); touch(albumKey);
           return { url };
         }
       }
     } catch (e) {
       console.warn('封面提取失败', rel, e);
     }
-    mem.set(albumKey, 'none'); touch(albumKey, 'none');
+    mem.set(albumKey, 'none'); touch(albumKey);
     return null;
   })();
   pending.set(albumKey, p);

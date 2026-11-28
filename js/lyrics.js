@@ -16,18 +16,23 @@ export function parseLRC(text) {
       const fracRaw = m[3] || '0';
       const frac = parseInt(fracRaw, 10) / 10 ** fracRaw.length;
       const t = min * 60 + sec + frac - offsetMs / 1000;
-      lines.push({ t: Math.max(0, t), text: content });
+      // raw 保留未钳制的时间：offset 过大时多行会一起变成 0，
+      // 若按钳制后的时间去重，后面的行会被当成重复而整段丢失
+      lines.push({ t: Math.max(0, t), raw: t, text: content });
     }
   }
-  lines.sort((a, b) => a.t - b.t);
-  // 去重（同一时间多行合并）
+  lines.sort((a, b) => a.raw - b.raw);
+  // 同一时间的行合并文本（合唱、双时间戳行）：只丢内容会漏掉整句歌词
   const out = [];
   for (const l of lines) {
     const prev = out[out.length - 1];
-    if (prev && Math.abs(prev.t - l.t) < 0.01) { if (l.text && !prev.text) prev.text = l.text; continue; }
-    out.push(l);
+    if (prev && Math.abs(prev.raw - l.raw) < 0.01) {
+      if (l.text) prev.text = prev.text ? `${prev.text} ${l.text}` : l.text;
+      continue;
+    }
+    out.push({ t: l.t, raw: l.raw, text: l.text });
   }
-  return out;
+  return out.map(l => ({ t: l.t, text: l.text }));
 }
 
 // ---------- KRC（酷狗加密歌词）解码 ----------
@@ -68,17 +73,23 @@ export async function decodeKRC(buf) {
 export function parseKRC(text) {
   if (!text) return [];
   const lines = [];
+  let pending = null;   // 翻译行出现在正文之前：先暂存，等正文行出现再合并
   for (const raw of text.split(/\r?\n/)) {
     const m = raw.match(/^\s*\[(\d+),(\d+)\](.*)$/);
     if (!m) continue; // [language:..] 等元数据行直接跳过
     const t = parseInt(m[1], 10) / 1000;
+    const dur = parseInt(m[2], 10) / 1000;   // 行时长：卡拉OK 填充要用真实演唱长度
     let content = m[3].replace(/<\d+,\d+,\d+>/g, '').trim();
     if (content.startsWith('/')) {
+      const trans = content.slice(1).trim();
       const prev = lines[lines.length - 1];
-      if (prev) prev.text = (prev.text ? prev.text + ' ' : '') + content.slice(1).trim();
+      if (prev) prev.text = (prev.text ? prev.text + ' ' : '') + trans;
+      else pending = trans;
       continue;
     }
-    lines.push({ t: Math.max(0, t), text: content });
+    // 翻译在前时仍保持「正文在前、翻译在后」的顺序
+    if (pending) { content = content ? `${content} ${pending}` : pending; pending = null; }
+    lines.push({ t: Math.max(0, t), dur, text: content });
   }
   lines.sort((a, b) => a.t - b.t);
   return lines;

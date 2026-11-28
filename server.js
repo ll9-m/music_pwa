@@ -37,6 +37,8 @@ const MIME = {
 
 
 const server = http.createServer((req, res) => {
+  // 客户端中途断开时响应对象会报错，不接住会让进程退出
+  res.on('error', () => { });
   try {
     const parsed = new URL(req.url, 'http://x');
     let urlPath = decodeURIComponent(parsed.pathname);
@@ -66,27 +68,53 @@ const server = http.createServer((req, res) => {
 
     const type = MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
     const range = req.headers.range;
-    // service worker 必须不缓存，否则更新会延迟
     const headers = {
       'Content-Type': type,
-      'Cache-Control': path.basename(filePath) === 'sw.js' ? 'no-cache' : 'no-cache',
+      // 开发服务器一律不缓存：改动立刻生效（service worker 自身也要求不缓存）
+      'Cache-Control': 'no-cache',
       'Accept-Ranges': 'bytes',
     };
 
+    // 文件流出错（文件被删、无权限）时必须自己接住：
+    // 没有 error 监听的话 Node 会因为未捕获异常直接退出
+    const sendFile = (start, end) => {
+      const stream = fs.createReadStream(filePath, start == null ? undefined : { start, end });
+      stream.on('error', () => { try { res.destroy(); } catch { /* 忽略 */ } });
+      stream.pipe(res);
+    };
+
     if (range) {
-      const m = /bytes=(\d*)-(\d*)/.exec(range);
-      let start = m && m[1] ? parseInt(m[1], 10) : 0;
-      let end = m && m[2] ? parseInt(m[2], 10) : stat.size - 1;
-      if (isNaN(start) || start > end || end >= stat.size) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+      if (!m || (m[1] === '' && m[2] === '')) {
+        // 无法识别的 Range：忽略它，按完整响应返回（而不是回一个错误的区间）
+        res.writeHead(200, { ...headers, 'Content-Length': stat.size });
+        return sendFile();
+      }
+      const hasStart = m[1] !== '';
+      const hasEnd = m[2] !== '';
+      let start, end;
+      if (!hasStart) {
+        // 后缀范围 bytes=-N：文件最后 N 字节
+        const n = parseInt(m[2], 10);
+        if (!isFinite(n) || n <= 0) {
+          res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
+          return res.end();
+        }
+        start = Math.max(0, stat.size - n);
+        end = stat.size - 1;
+      } else {
+        start = parseInt(m[1], 10);
+        end = hasEnd ? parseInt(m[2], 10) : stat.size - 1;
+      }
+      if (!isFinite(start) || !isFinite(end) || start > end || start >= stat.size || end >= stat.size) {
         res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
         return res.end();
       }
       res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${stat.size}`, 'Content-Length': end - start + 1 });
-      fs.createReadStream(filePath, { start, end }).pipe(res);
-    } else {
-      res.writeHead(200, { ...headers, 'Content-Length': stat.size });
-      fs.createReadStream(filePath).pipe(res);
+      return sendFile(start, end);
     }
+    res.writeHead(200, { ...headers, 'Content-Length': stat.size });
+    sendFile();
   } catch (e) {
     res.writeHead(500);
     res.end('Server Error');

@@ -21,8 +21,10 @@ function decodeMaybeGbk(bytes) {
   const latin = tdLatin.decode(bytes).replace(/\0+$/, '');
   if (!hasHigh) return latin;
   try {
+    // 严格 UTF-8 解码成功就采信：以前要求结果里含 CJK，
+    // 结果西文/西里尔 UTF-8 标签（如 Кино、Björk）被当成 GBK 解成乱码
     const u = tdUtf8Strict.decode(bytes).replace(/\0+$/, '');
-    if (/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(u)) return u;
+    if (!u.includes('\uFFFD')) return u;
   } catch { /* 非 UTF-8 */ }
   if (tdGbk) {
     try {
@@ -108,6 +110,8 @@ function parseID3v2(u8, wantPicture) {
   const flags = u8[5];
   const size = syncsafe(u8, 6);
   let body = u8.subarray(10, Math.min(10 + size, u8.length));
+  // 标签比读取窗口还大（常见于内嵌大封面）：标记截断，交给上层换更大的窗口重读
+  const truncated = 10 + size > u8.length;
 
   // 全局去同步化（v2.2/2.3）
   if (flags & 0x80 && ver < 4) {
@@ -190,16 +194,16 @@ function parseID3v2(u8, wantPicture) {
           p = end + 1;
         }
         p += 1; // picture type
-        // 描述字段按编码定长结束符
-        if (enc === 1 || enc === 2) { while (p + 1 < data.length && !(data[p] === 0 && data[p + 1] === 0)) p += 2; p += 2; }
-        else { while (p < data.length && data[p] !== 0) p++; p += 1; }
+        // 描述字段按编码定长结束符（末尾可能没有结束符，扫描不能越过 data 末尾）
+        if (enc === 1 || enc === 2) { while (p + 1 < data.length && !(data[p] === 0 && data[p + 1] === 0)) p += 2; p = Math.min(p + 2, data.length); }
+        else { while (p < data.length && data[p] !== 0) p++; p = Math.min(p + 1, data.length); }
         if (p < data.length) picture = { mime, type: 3, data: data.slice(p) };
         break;
       }
     }
     if (meta.title && meta.artist && meta.album && meta.trackNo != null && meta.year != null && (!wantPicture || picture)) break;
   }
-  return { meta, picture, tagEnd: 10 + size };
+  return { meta, picture, tagEnd: 10 + size, truncated };
 }
 
 function parseID3v1(u8) {
@@ -235,7 +239,7 @@ function mp3Duration(head, tail, fileSize, tagEnd) {
     }
     return null;
   };
-  const fr = findFrame(tagEnd > 0 ? tagEnd : 0);
+  const fr = findFrame(Math.min(tagEnd > 0 ? tagEnd : 0, Math.max(0, head.length - 4)));
   if (!fr) return undefined;
   // Xing/Info/VBRI 头位于帧头 + 侧信息之后
   const cand = fr.verBits === 3 ? [fr.i + 4 + 32, fr.i + 4 + 17] : [fr.i + 4 + 17, fr.i + 4 + 9];
@@ -515,15 +519,17 @@ async function mp4Walk(file, opts) {
       const size = be32(hdr, 0);
       const t = tdLatin.decode(hdr.subarray(4, 8));
       if (size < 8 || pos + size > end) break;
-      if (t === 'data' && size >= 16) {
+      if (t === 'data' && size >= 12) {
         const b = await read(pos + 8, pos + size);
-        const flags = be32(b, 0) & 0xFFFFFF;
-        const payload = b.subarray(8);
+        // ISO-BMFF 规范：data 原子体 = [type(1)][locale(3)][payload]
+        // （曾按 8 字节偏移取值 → 真实 M4A 的标题会变成数字、封面被削掉 4 字节）
+        const type = b[0];
+        const payload = b.subarray(4);
         if (itemType === 'covr') {
-          const mime = flags === 14 ? 'image/png' : 'image/jpeg';
+          const mime = type === 14 ? 'image/png' : 'image/jpeg';
           out.pictures.push({ mime, type: 3, data: payload.slice() });
         } else {
-          const val = flags === 1 ? tdUtf8.decode(payload) : intPayload(payload);
+          const val = type === 1 ? tdUtf8.decode(payload) : intPayload(payload);
           out.tags[itemType] = out.tags[itemType] || val;
         }
       }
@@ -563,7 +569,7 @@ function fromTags(meta) {
   };
 }
 
-export async function parseTrackMeta(file, ext, { wantPicture = false } = {}) {
+export async function parseTrackMeta(file, { wantPicture = false } = {}) {
   let head = await rd(file, 0, Math.min(file.size, HEAD));
   const magic = tdLatin.decode(head.subarray(0, 4));
   let result = { meta: {}, picture: null, duration: undefined, tagEnd: 0 };
@@ -579,6 +585,11 @@ export async function parseTrackMeta(file, ext, { wantPicture = false } = {}) {
   try {
     if (magic.startsWith('ID3')) {
       let r = parseID3v2(head, wantPicture);
+      // 标签超过读取窗口（大封面）：换更大的窗口重读一次，否则封面与后续帧全丢
+      if (r && (r.truncated || (!r.meta.title && !r.picture && file.size > HEAD))) {
+        const r2 = await rerunBig(() => parseID3v2(head, wantPicture));
+        if (r2) r = r2;
+      }
       if (r) {
         result.meta = r.meta;
         result.picture = r.picture;
@@ -644,7 +655,7 @@ export async function parseTrackMeta(file, ext, { wantPicture = false } = {}) {
 }
 
 // 提取封面（供 art.js 使用）
-export async function extractPicture(file, ext) {
-  const m = await parseTrackMeta(file, ext, { wantPicture: true });
+export async function extractPicture(file) {
+  const m = await parseTrackMeta(file, { wantPicture: true });
   return m.picture || null;
 }

@@ -1,15 +1,9 @@
 // Service Worker：预缓存应用外壳，离线可用（音乐文件本身通过 File System Access 读取，不走网络）
 // 缓存版本号：改动任何被缓存的资源后必须 +1，否则用户会继续用旧缓存
-// （v2 用在了首次引入 lyrics.js 时，v3 是番剧库，v4 是移除番剧库，v5 是自适应布局修复，
-// v6 是扫描/播放/视图的多项修复与优化，v7 是多文件夹/统计/文件夹视图/备份等新功能，
-// v8 是多选添加歌曲，v9 是启动重连体验与检查更新修复，v10/v11 是正在播放页布局改版，
-// v12 是修复旧缓存导致线上首屏空白：静态资源改为网络优先，单个资源失败不再让安装整体失败，
-// v13 是修复失效文件夹句柄的 queryPermission 挂起导致启动卡死，
-// v14 是手机端布局判定与多文件选择修复，
-// v15/v16 的手机端修复已移到 Android 分支；main 专注桌面端，从 v17 起移除移动判定代码，
-// v18 引入跨设备统一备份 schema v2 与稳定 trackId，
-// v19 液态玻璃改为程序化节奏背景并强化真实玻璃质感）。
-const CACHE = 'local-music-pwa-v25';
+// 版本历史（只留最近几条，完整记录见 git log）：
+//   v26 质量整改：元数据解析修正、扫描授权超时、状态一致性、渲染性能与代码精简
+const CACHE = 'local-music-pwa-v26';
+const PREFIX = 'local-music-pwa-';   // 只清理本应用的缓存：同域可能还有别的站点
 const ASSETS = [
   './',
   './index.html',
@@ -21,6 +15,7 @@ const ASSETS = [
   './js/db.js',
   './js/prefs.js',
   './js/ui.js',
+  './js/util.js',
   './js/metadata.js',
   './js/scanner.js',
   './js/art.js',
@@ -38,10 +33,22 @@ const ASSETS = [
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE)
-      .then((c) => c.addAll(ASSETS).catch(async () => {
-        // 单个资源 404 不应让整个安装失败；逐个补齐后仍可正常接管
-        await Promise.all(ASSETS.map((url) => c.add(url).catch(() => {})));
-      }))
+      .then(async (c) => {
+        try {
+          await c.addAll(ASSETS);
+        } catch {
+          // 单个资源 404 不应让整个安装失败；逐个补齐后仍可正常接管
+          await Promise.all(ASSETS.map((url) => c.add(url).catch(() => {})));
+        }
+        // 关键资源几乎一个都没缓存上时必须让安装失败：
+        // 空缓存接管后，离线打开就是白屏（比安装失败严重得多）
+        const keys = await c.keys();
+        const hit = ASSETS.filter((u) => {
+          const tail = u.replace('./', '');
+          return keys.some((k) => k.url.endsWith(tail));
+        }).length;
+        if (hit < Math.ceil(ASSETS.length / 2)) throw new Error('资源缓存失败：' + hit + '/' + ASSETS.length);
+      })
       .then(() => self.skipWaiting())
   );
 });
@@ -49,7 +56,9 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      // 只删本应用的旧版本缓存：GitHub Pages 等同域站点可能还有别的应用缓存，
+      // 之前「删掉同源下所有缓存」会误伤别人的站点
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -70,17 +79,23 @@ self.addEventListener('fetch', (e) => {
     );
     return;
   }
-  // 静态资源：网络优先，离线回退缓存。
-  // 缓存优先会让已删除模块（如 bili.js）的旧引用一直生效，进而卡死整个模块图。
+  // 静态资源：先给缓存、后台再更新（stale-while-revalidate）。
+  // 网络优先会让每次启动都要等网络往返；离线时更是先失败再回落缓存，首屏明显变慢。
+  // 注意：缓存的旧版本会在下一次加载被后台更新覆盖，SW 安装时也会把最新资源写进缓存。
   e.respondWith(
-    fetch(req)
-      .then((res) => {
+    caches.open(CACHE).then(async (cache) => {
+      const cached = await cache.match(req);
+      const network = fetch(req).then((res) => {
         if (res.ok) {
           const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
+          // 用 waitUntil 保住这次写入：否则 SW 在 put 完成前被终止，缓存就白更新了
+          e.waitUntil(cache.put(req, copy));
         }
         return res;
-      })
-      .catch(() => caches.match(req))
+      }).catch(() => null);
+      if (cached) { e.waitUntil(network); return cached; }
+      const res = await network;
+      return res || new Response('离线且没有缓存', { status: 504, statusText: 'Offline' });
+    })
   );
 });

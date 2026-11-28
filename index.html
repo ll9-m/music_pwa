@@ -49,18 +49,25 @@
   <script type="module">
     // 启动引导：先清理旧版本缓存、注册最新 SW，再加载应用。
     // 避免旧模块（例如已删除的 bili.js）被缓存后卡死首屏，导致本地正常、线上空白。
-    const APP_CACHE = 'local-music-pwa-v25';
+    const APP_CACHE = 'local-music-pwa-v26';
     if (navigator.onLine && 'caches' in window) {
-      const keys = await caches.keys();
-      await Promise.all(keys
-        .filter((k) => k.startsWith('local-music-pwa-') && k !== APP_CACHE)
-        .map((k) => caches.delete(k)));
+      // 必须兜住异常：隐私模式或存储被禁用时 caches 会抛错，
+      // 一旦抛到这里，下面的 import(main.js) 就永远不会执行，页面只剩静态骨架
+      try {
+        const keys = await caches.keys();
+        await Promise.all(keys
+          .filter((k) => k.startsWith('local-music-pwa-') && k !== APP_CACHE)
+          .map((k) => caches.delete(k)));
+      } catch (e) {
+        console.warn('清理旧缓存失败，继续启动', e);
+      }
     }
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+      // 先注册监听再 register：反过来的话可能错过接管事件，「检查更新」就不刷新了
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (window.__updateReady) location.reload();
       });
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
       navigator.serviceWorker.getRegistrations()
         .then((regs) => Promise.all(regs.map((r) => r.update().catch(() => {}))))
         .catch(() => {});

@@ -10,11 +10,15 @@ let filters = [];
 let analyser = null;
 let hooked = false;
 let freqBuf = null;   // 频谱数据缓冲，复用避免每帧分配
+let failedAt = 0;      // 初始化失败时间（用于退避，避免反复新建 AudioContext）
+const RETRY_DELAY = 10000;
 
 /** 惰性接入 WebAudio：只有均衡器或频谱真正需要时才建图 */
 export function ensureGraph(audio) {
   if (audio) audioEl = audio;
   if (hooked) { if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => { }); return; }
+  // 失败后短暂退避：否则每次播放/每次打开正在播放页都会新建一个 AudioContext
+  if (failedAt && Date.now() - failedAt < RETRY_DELAY) return;
   if (!audioEl) { audioEl = audio || null; }
   if (!audioEl) return;
   // 液态玻璃主题的动态背景也需要频谱数据来检测节奏起伏
@@ -42,6 +46,11 @@ export function ensureGraph(audio) {
     hooked = true;
   } catch (e) {
     console.warn('WebAudio 初始化失败，将直接播放', e);
+    // 必须复位：ctx 残留会让下次重试再建一个新 Context（旧的不 close → 泄漏，
+    // 且很快触到浏览器上限）；而第二次 createMediaElementSource 必然抛错 → 永久失效
+    try { if (ctx) ctx.close(); } catch { /* 忽略 */ }
+    ctx = null; source = null; filters = []; analyser = null; hooked = false;
+    failedAt = Date.now();
   }
 }
 
@@ -72,6 +81,8 @@ export function drawSpectrum(canvas, accent) {
   if (!an) return false;
   const dpr = Math.min(2, devicePixelRatio || 1);
   const w = canvas.clientWidth, h = canvas.clientHeight;
+  // 画布不可见时没有尺寸可言：直接跳过，别把画布压成 1×1 再逐帧画
+  if (!w || !h) return false;
   if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
     canvas.width = Math.max(1, w * dpr);
     canvas.height = Math.max(1, h * dpr);

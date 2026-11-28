@@ -141,9 +141,6 @@ const FOG_STEPS = [1, 0.44, 0.17];
 const BAND_COUNT = BAND_RGB.length;
 const FOG_COUNT = FOG_STEPS.length;
 
-// 正在播放页会把封面主色注入，让海面跟着封面偏色（整页染色才统一）
-let accentRgb = null;
-const ACCENT_MIX = [0.16, 0.28, 0.4, 0.48];   // 越亮的色带吸收越多封面色
 let STYLE_CRISP = [];
 let STYLE_HALO = [];
 
@@ -151,44 +148,29 @@ let SKY_STOPS = [];
 let SEA_STOPS = [];
 let BODY_STROKE = 'rgba(2, 11, 9, .6)';
 
-// 把固定的暗色按比例拉向当前主色：整页才不会一半暖一半绿
-function tinted(rgb, w) {
-  if (!accentRgb) return rgb;
-  return [
-    Math.round(rgb[0] + (accentRgb[0] - rgb[0]) * w),
-    Math.round(rgb[1] + (accentRgb[1] - rgb[1]) * w),
-    Math.round(rgb[2] + (accentRgb[2] - rgb[2]) * w),
-  ];
-}
 const css = (rgb, a) => (a === undefined
   ? `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`
   : `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a})`);
 
 function rebuildStyles() {
   SKY_STOPS = [
-    css(tinted([3, 8, 6], 0.12)),
-    css(tinted([4, 18, 15], 0.15)),
-    css(tinted([5, 25, 20], 0.16)),
-    css(tinted([2, 10, 8], 0.12)),
+    css([3, 8, 6]),
+    css([4, 18, 15]),
+    css([5, 25, 20]),
+    css([2, 10, 8]),
   ];
   SEA_STOPS = [
-    css(tinted([4, 18, 15], 0.15), 0),
-    css(tinted([4, 22, 18], 0.15), 0.55),
-    css(tinted([2, 12, 10], 0.14), 0.8),
-    css(tinted([1, 6, 5], 0.12), 0.92),
+    css([4, 18, 15], 0),
+    css([4, 22, 18], 0.55),
+    css([2, 12, 10], 0.8),
+    css([1, 6, 5], 0.92),
   ];
-  BODY_STROKE = css(tinted([2, 11, 9], 0.15), 0.6);
+  BODY_STROKE = css([2, 11, 9], 0.6);
 
   STYLE_CRISP = [];
   STYLE_HALO = [];
   for (let b = 0; b < BAND_COUNT; b++) {
-    let [r, g, bl] = BAND_RGB[b];
-    if (accentRgb) {
-      const w = ACCENT_MIX[b];
-      r = Math.round(r + (accentRgb[0] - r) * w);
-      g = Math.round(g + (accentRgb[1] - g) * w);
-      bl = Math.round(bl + (accentRgb[2] - bl) * w);
-    }
+    const [r, g, bl] = BAND_RGB[b];
     for (let f = 0; f < FOG_COUNT; f++) {
       const k = FOG_STEPS[f];
       STYLE_CRISP.push(`rgba(${r},${g},${bl},${(0.8 * k).toFixed(3)})`);
@@ -214,9 +196,13 @@ const S = {
   qIndex: 1,
   nx: 0, nz: 0,
   gx: null, gz: null,     // 顶点平面坐标
+  rad: null,              // 顶点到中心的距离（涟漪用，静态不变）
+  h0: null,               // 未乘振幅的高度（色带分档用，不随音乐起伏漂移）
+  hBase: null,            // 噪声高度场（降频更新，涟漪每帧另加）
   hy: null,               // 顶点高度
   band: null,             // 顶点色带索引
   fog: null,              // 顶点雾级
+  vis: null,              // 顶点是否落在视口内（用于跳过屏幕外的线段）
   sx: null, sy: null, ok: null, // 投影结果
   time: 0,
   last: 0,
@@ -225,7 +211,9 @@ const S = {
   beat: 0,
   ripples: [],
   dust: null,
+  sky: null, skyCtx: null, glow: null,   // 静态天空与地平线光晕的预渲染
   fps: { avg: 16, acc: 0, frames: 0, calm: 0 },
+  jsMs: 0,           // JS 侧每帧耗时（用来判断瓶颈在计算还是光栅化）
 };
 
 const A = { bass: 0, mid: 0, high: 0, energy: 0 };
@@ -244,9 +232,13 @@ function buildGrid() {
   const n = S.nx * S.nz;
   S.gx = new Float32Array(n);
   S.gz = new Float32Array(n);
+  S.rad = new Float32Array(n);
+  S.h0 = new Float32Array(n);
+  S.hBase = new Float32Array(n);
   S.hy = new Float32Array(n);
   S.band = new Uint8Array(n);
   S.fog = new Uint8Array(n);
+  S.vis = new Uint8Array(n);
   S.sx = new Float32Array(n);
   S.sy = new Float32Array(n);
   S.ok = new Uint8Array(n);
@@ -264,6 +256,7 @@ function buildGrid() {
       const i = iz * S.nx + ix;
       S.gx[i] = grad(ix / (S.nx - 1) * 2 - 1);
       S.gz[i] = z;
+      S.rad[i] = Math.sqrt(S.gx[i] * S.gx[i] + z * z);   // 静态量，涟漪每帧要用
     }
   }
 }
@@ -301,6 +294,9 @@ function ensureDom() {
   S.veil.setAttribute('aria-hidden', 'true');
   document.body.append(S.canvas, S.veil);
   S.ctx = S.canvas.getContext('2d', { alpha: false, desynchronized: true });
+  // 静态天空的离屏画布：避免每帧重建全屏渐变
+  S.sky = document.createElement('canvas');
+  S.skyCtx = S.sky.getContext('2d', { alpha: false });
   buildGrid();
   buildDust();
   resize();
@@ -309,6 +305,8 @@ function ensureDom() {
 
 function resize() {
   if (!S.canvas) return;
+  // 背景是柔和的线框海面：DPR 1.5 在硬件加速下几乎不花钱（实测整帧 6ms），
+  // 而无头软件光栅化下才是瓶颈 —— 那里会自动降到最低画质档
   S.dpr = Math.min(1.5, devicePixelRatio || 1);
   S.W = Math.max(1, innerWidth);
   S.H = Math.max(1, innerHeight);
@@ -320,6 +318,7 @@ function resize() {
   S.focal = (S.H / 2) / Math.tan(FOV / 2);
   S.cx = S.W / 2;
   S.cy = S.H * 0.54;
+  buildSkyLayer();   // 尺寸变了要重画静态天空
   if (S.enabled) drawOnce(performance.now());
 }
 
@@ -402,45 +401,64 @@ function updateCamera(dt) {
 
 /* ---------------- 8. 绘制 ---------------- */
 
-function drawSky(ctx) {
+// 天空与海面底色是静态的（只有地平线辉光的亮度随音乐变化），
+// 每帧重建两个全屏渐变并 fillRect 两次是除几何外最大的单项开销 —— 预渲染到离屏画布
+function buildSkyLayer() {
   const W = S.W, H = S.H;
-  const g = ctx.createLinearGradient(0, 0, 0, H);
+  if (!S.sky || !S.ctx) return;
+  if (S.sky.width !== W || S.sky.height !== H) {
+    S.sky.width = W;
+    S.sky.height = H;
+  }
+  const c = S.skyCtx;
+  c.clearRect(0, 0, W, H);
+
+  const g = c.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, SKY_STOPS[0]);
   g.addColorStop(0.46, SKY_STOPS[1]);
   g.addColorStop(0.72, SKY_STOPS[2]);
   g.addColorStop(1, SKY_STOPS[3]);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
-
-  // 地平线光晕：能量越强越亮，作为线框的“环境光”；有色注入时跟着封面走
-  const span = Math.max(W, H);
-  const hy = H * 0.52 - H * 0.06;
-  const glow = ctx.createRadialGradient(W * 0.5, hy, 0, W * 0.5, hy, span * 0.72);
-  const a = 0.1 + A.energy * 0.2 + S.beat * 0.12;
-  const mix = (c, ref, w) => Math.round(c + (ref - c) * w);
-  const g1 = accentRgb
-    ? accentRgb
-    : [70, 230, 176];
-  const g2 = accentRgb
-    ? [mix(46, accentRgb[0], 0.55), mix(150, accentRgb[1], 0.45), mix(170, accentRgb[2], 0.55)]
-    : [46, 150, 170];
-  glow.addColorStop(0, `rgba(${g1[0]},${g1[1]},${g1[2]},${a.toFixed(3)})`);
-  glow.addColorStop(0.42, `rgba(${g2[0]},${g2[1]},${g2[2]},${(a * 0.42).toFixed(3)})`);
-  glow.addColorStop(1, 'rgba(3,8,6,0)');
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, W, H);
-  ctx.globalCompositeOperation = 'source-over';
+  c.fillStyle = g;
+  c.fillRect(0, 0, W, H);
 
   // 海面主体：地平线以下压暗，线框才像浮在水面上而不是飘在空中
   const top = H * 0.5;
-  const sea = ctx.createLinearGradient(0, top, 0, H);
+  const sea = c.createLinearGradient(0, top, 0, H);
   sea.addColorStop(0, SEA_STOPS[0]);
   sea.addColorStop(0.22, SEA_STOPS[1]);
   sea.addColorStop(0.62, SEA_STOPS[2]);
   sea.addColorStop(1, SEA_STOPS[3]);
-  ctx.fillStyle = sea;
-  ctx.fillRect(0, top, W, H - top);
+  c.fillStyle = sea;
+  c.fillRect(0, top, W, H - top);
+
+  // 地平线光晕：形状固定，亮度每帧用 globalAlpha 调
+  const span = Math.max(W, H);
+  const hy = H * 0.52 - H * 0.06;
+  const glow = S.ctx.createRadialGradient(W * 0.5, hy, 0, W * 0.5, hy, span * 0.72);
+  const g1 = [70, 230, 176];
+  const g2 = [46, 150, 170];
+  glow.addColorStop(0, `rgba(${g1[0]},${g1[1]},${g1[2]},1)`);
+  glow.addColorStop(0.42, `rgba(${g2[0]},${g2[1]},${g2[2]},0.42)`);
+  glow.addColorStop(1, 'rgba(3,8,6,0)');
+  S.glow = glow;
+}
+
+function drawSky(ctx) {
+  const W = S.W, H = S.H;
+  if (!S.sky) buildSkyLayer();
+  if (S.sky) ctx.drawImage(S.sky, 0, 0);
+  else { ctx.fillStyle = SKY_STOPS[0]; ctx.fillRect(0, 0, W, H); }
+
+  // 地平线光晕：能量越强越亮，作为线框的「环境光」
+  const a = Math.min(1, 0.1 + A.energy * 0.2 + S.beat * 0.12);
+  if (S.glow) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = a;
+    ctx.fillStyle = S.glow;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
 }
 
 function drawSea(ctx, dt) {
@@ -458,43 +476,64 @@ function drawSea(ctx, dt) {
   const hasRipple = S.ripples.length > 0;
 
   // --- 顶点：求高度 + 投影 ---
+  const VW = S.W, VH = S.H;
+  const MARGIN = 80;   // 视口外留一点余量，边缘的线段才不会被裁掉
+  S.hfTick = (S.hfTick || 0) + 1;
+  const doHeight = (S.hfTick & 1) === 0;   // 高度场隔帧更新
   for (let iz = 0; iz < nz; iz++) {
     for (let ix = 0; ix < nx; ix++) {
       const i = iz * nx + ix;
       const x = S.gx[i], z = S.gz[i];
-      let h = heightField(S.modeA, x, z, S.time);
-      if (S.morph < 1) {
-        const b = heightField(S.modeB, x, z, S.time);
-        h += (b - h) * S.morph;
+      const ddx = x - camX, ddz = z - camZ;
+
+      // 先用上一帧的高度做深度剔除：相机背后的顶点不必再算噪声
+      const depthPrev = ddx * fwdX + (S.hy[i] - camY) * fwdY + ddz * fwdZ;
+      if (depthPrev < 9) { S.ok[i] = 0; S.vis[i] = 0; S.fog[i] = FOG_COUNT - 1; S.band[i] = 0; continue; }
+
+      // 噪声高度场每两帧更新一次：波浪演化很慢，30Hz 足够，
+      // 而逐顶点求噪声是 JS 侧最大的单项开销
+      if (doHeight) {
+        let hb = heightField(S.modeA, x, z, S.time);
+        if (S.morph < 1) {
+          const b = heightField(S.modeB, x, z, S.time);
+          hb += (b - hb) * S.morph;
+        }
+        S.hBase[i] = hb;
       }
+      let h = S.hBase[i];
       if (hasRipple) {
-        const d = Math.sqrt(x * x + z * z);
+        const d = S.rad[i];
         for (let k = 0; k < S.ripples.length; k++) {
           const rp = S.ripples[k];
           const w = (d - rp.r) / 8.5;
+          if (w < -3.5 || w > 3.5) continue;   // 涟漪作用半径之外早退，省掉 exp/sin
           h += Math.exp(-w * w) * Math.sin(w * 2.2) * rp.amp;
         }
       }
+      S.h0[i] = h;                 // 未乘振幅：色带按它分档，音乐起伏不会把层次冲掉
       h *= amp * HSCALE;
       S.hy[i] = h;
 
-      const ddx = x - camX, ddy = h - camY, ddz = z - camZ;
+      const ddy = h - camY;
       const depth = ddx * fwdX + ddy * fwdY + ddz * fwdZ;
-      if (depth < 9) { S.ok[i] = 0; S.fog[i] = FOG_COUNT - 1; S.band[i] = 0; continue; }
+      if (depth < 9) { S.ok[i] = 0; S.vis[i] = 0; S.fog[i] = FOG_COUNT - 1; S.band[i] = 0; continue; }
       const inv = S.focal / depth;
-      S.sx[i] = S.cx + (ddx * rgtX + ddy * rgtY + ddz * rgtZ) * inv;
-      S.sy[i] = S.cy - (ddx * upX + ddy * upY + ddz * upZ) * inv;
+      const px = S.cx + (ddx * rgtX + ddy * rgtY + ddz * rgtZ) * inv;
+      const py = S.cy - (ddx * upX + ddy * upY + ddz * upZ) * inv;
+      S.sx[i] = px;
+      S.sy[i] = py;
       S.ok[i] = 1;
+      S.vis[i] = (px < -MARGIN || px > VW + MARGIN || py < -MARGIN || py > VH + MARGIN) ? 0 : 1;
 
       // 雾：1 - e^(-(density·depth)²)，按阈值分成三档复用同一条路径
       S.fog[i] = depth > FOG_D2 ? 2 : depth > FOG_D1 ? 1 : 0;
     }
   }
 
-  // --- 色带：固定高度区间 [-5, 6] 分 4 档，低处恒深、浪尖恒白（不随帧跳动） ---
+  // --- 色带：按未乘振幅的高度分 4 档，低处恒深、浪尖恒白（不随音乐起伏漂移） ---
   const bandScale = BAND_COUNT / 11;
   for (let i = 0, n = nx * nz; i < n; i++) {
-    let b = ((S.hy[i] + 5) * bandScale) | 0;
+    let b = ((S.h0[i] + 5) * bandScale) | 0;
     S.band[i] = b < 0 ? 0 : b >= BAND_COUNT ? BAND_COUNT - 1 : b;
   }
 
@@ -505,6 +544,8 @@ function drawSea(ctx, dt) {
 
   const addSeg = (a, b) => {
     if (!ok[a] || !ok[b]) return;
+    // 两端都在视口外：整段跳过（屏幕外的线框既看不见也不必光栅化）
+    if (!S.vis[a] && !S.vis[b]) return;
     const ba = band[a], bb = band[b];
     const idx = (ba > bb ? ba : bb) * FOG_COUNT + (fog[a] > fog[b] ? fog[a] : fog[b]);
     const p = paths[idx];
@@ -617,9 +658,12 @@ function frame(now) {
 
     updateCamera(dt);
     const ctx = S.ctx;
+    // 记录 JS 侧耗时：与帧间隔对比就能知道瓶颈在计算还是在光栅化
+    const t0 = performance.now();
     drawSky(ctx);
     drawSea(ctx, dt);
     drawDust(ctx);
+    S.jsMs = S.jsMs ? S.jsMs * 0.9 + (performance.now() - t0) * 0.1 : performance.now() - t0;
 
     // 自适应画质：连续掉帧就降细分，流畅时再升回去
     const fps = S.fps;
@@ -661,19 +705,6 @@ export function setEnabled(on) {
   }
 }
 
-function parseRgb(v) {
-  if (!v) return null;
-  const m = String(v).match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i);
-  if (!m) return null;
-  return [Number(m[1]), Number(m[2]), Number(m[3])];
-}
-
-/** 正在播放页用：把封面主色注进海面配色；传 null 复原 */
-export function setTint(rgb) {
-  accentRgb = parseRgb(rgb);
-  rebuildStyles();
-}
-
 export function syncTheme() {
   setEnabled(document.documentElement.dataset.theme === 'glass');
 }
@@ -688,5 +719,6 @@ export function debugState() {
     ripples: S.ripples.length,
     mode: MODES[S.modeA].zh,
     avgFrameMs: S.fps.avg,
+    jsMs: Math.round(S.jsMs * 100) / 100,
   };
 }

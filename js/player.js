@@ -4,7 +4,7 @@ import { prefs, setPref } from './prefs.js';
 import { kvGet, kvSet, putTrack } from './db.js';
 import { getFile } from './scanner.js';
 import { getArt, dominantColor } from './art.js';
-import { toast, fmtTime } from './ui.js';
+import { toast } from './ui.js';
 
 let audio = null;
 let resolveTrack = null;   // rel -> track record
@@ -24,6 +24,7 @@ function emit(evt, data) {
 const state = {
   queue: [],
   baseQueue: [],
+  queueVer: 0,     // 队列内容版本号（变了才需要重新落盘）
   pos: -1,
   currentTrack: null,
   currentUrl: null,
@@ -31,6 +32,7 @@ const state = {
   ready: false,
   repeat: 'all',       // off | all | one
   errorStreak: 0,
+  suppressErrorToast: false,   // load() 已提示过时，不再重复弹「无法播放」
   counted: false,
   pendingSeek: undefined,
   saveTimer: null,
@@ -66,6 +68,8 @@ export function init(audioEl, trackResolver, eqHook) {
   audio.addEventListener('error', () => {
     const rel = state.queue[state.pos];
     console.error('播放失败', rel, audio.error);
+    // load() 里已经提示过「无法读取」时不再弹第二条
+    if (state.suppressErrorToast) { state.suppressErrorToast = false; return; }
     toast(`无法播放：${state.currentTrack ? state.currentTrack.title : rel || '未知曲目'}`);
     state.errorStreak++;
     if (state.errorStreak <= 3 && state.queue.length > 1) setTimeout(() => next(true), 400);
@@ -142,6 +146,10 @@ async function load(rel, { autoplay = true, time } = {}) {
     if (state.pos >= 0) return load(state.queue[state.pos], { autoplay, time });
     return;
   }
+  // 读取失败要回滚：currentTrack 已换成新歌但 audio.src 还是旧文件，
+  // 不回滚就会出现「界面显示新歌、实际还在播旧歌」
+  const prevTrack = state.currentTrack;
+  const prevUrl = state.currentUrl;
   state.currentTrack = track;
   // 从较晚进度恢复时视为已计数，避免重复累计；正常起播则会在播放 4 秒后计数
   state.counted = time != null && time > 4;
@@ -150,14 +158,19 @@ async function load(rel, { autoplay = true, time } = {}) {
   try {
     const file = await getFile(rel);
     if (!file) throw new Error('文件不可读');
-    const prev = state.currentUrl;
     state.currentUrl = URL.createObjectURL(file);
     audio.src = state.currentUrl;
     audio.load();
     // 上一个 blob 已与 audio.src 解绑，可安全回收（避免大文件长期驻留内存）
-    if (prev) URL.revokeObjectURL(prev);
+    if (prevUrl) URL.revokeObjectURL(prevUrl);
   } catch (e) {
     console.error(e);
+    state.currentTrack = prevTrack;
+    state.currentUrl = prevUrl;
+    try { audio.pause(); } catch { /* 忽略 */ }
+    state.suppressErrorToast = true;   // 别再弹第二条「无法播放」
+    emit('track');
+    emit('state');
     toast(`无法读取：${track.title}`);
     return;
   }
@@ -175,13 +188,16 @@ async function load(rel, { autoplay = true, time } = {}) {
 export async function playRels(rels, startRel, { shuffle } = {}) {
   const useShuffle = shuffle != null ? !!shuffle : isShuffleOn();
   state.baseQueue = [...rels];
+  bumpQueue();
   if (state.repeat === 'one') { state.repeat = 'all'; setPref('repeat', 'all'); emit('state'); }
   audio.loop = false;
   if (useShuffle) {
     const rest = rels.filter(r => r !== startRel);
     state.queue = [startRel, ...shuffleArr(rest)];
+    bumpQueue();
   } else {
     state.queue = [...rels];
+    bumpQueue();
   }
   state.pos = Math.max(0, state.queue.indexOf(startRel));
   await load(state.queue[state.pos], { autoplay: true });
@@ -201,12 +217,6 @@ export function isShuffleOn() {
   return !!prefs().shuffleOn;
 }
 
-/** 直接设定随机开关（不重排队列时也能保持 UI 与状态一致） */
-export function setShuffle(on) {
-  if (!!prefs().shuffleOn === !!on) return !!on;
-  return toggleShuffle();
-}
-
 export function toggleShuffle() {
   const on = !isShuffleOn();
   setPref('shuffleOn', on);
@@ -214,7 +224,7 @@ export function toggleShuffle() {
   if (state.queue.length) {
     if (on) {
       const rest = state.queue.filter((_, i) => i !== state.pos);
-      if (cur != null) state.queue = [cur, ...shuffleArr(rest)];
+      if (cur != null) { state.queue = [cur, ...shuffleArr(rest)]; bumpQueue(); }
     } else {
       // 还原为原始上下文顺序（用 Set 去重查找，避免大队列下的 O(n²)）
       const have = new Set(state.queue);
@@ -222,6 +232,7 @@ export function toggleShuffle() {
       const inOrdered = new Set(ordered);
       for (const r of state.queue) if (!inOrdered.has(r)) { ordered.push(r); inOrdered.add(r); }
       state.queue = ordered;
+      bumpQueue();
     }
     if (cur != null) state.pos = Math.max(0, state.queue.indexOf(cur));
   }
@@ -260,6 +271,7 @@ export async function next(auto = false) {
     const rels = radioProvider(state.queue[state.pos]) || [];
     if (rels.length) {
       state.queue.push(...rels);
+      bumpQueue();
       for (const r of rels) if (!state.baseQueue.includes(r)) state.baseQueue.push(r);
       state.pos++;
       emit('queue');
@@ -332,6 +344,7 @@ export function playNextInQueue(rel) {
   if (state.pos < 0) { state.queue.unshift(...rels); state.baseQueue.unshift(...rels); state.pos = -1; }
   else {
     state.queue.splice(state.pos + 1, 0, ...rels);
+    bumpQueue();
     let bi = state.baseQueue.indexOf(state.queue[state.pos]);
     for (const r of rels) {
       if (!state.baseQueue.includes(r)) { state.baseQueue.splice(bi + 1, 0, r); bi++; }
@@ -344,6 +357,7 @@ export function addToQueueEnd(rel) {
   const rels = Array.isArray(rel) ? rel : [rel];
   for (const r of rels) {
     state.queue.push(r);
+    bumpQueue();
     if (!state.baseQueue.includes(r)) state.baseQueue.push(r);
   }
   emit('queue');
@@ -352,6 +366,7 @@ export function addToQueueEnd(rel) {
 export function removeFromQueue(pos) {
   if (pos === state.pos || pos < 0 || pos >= state.queue.length) return;
   state.queue.splice(pos, 1);
+  bumpQueue();
   if (pos < state.pos) state.pos--;
   if (!isShuffleOn()) state.baseQueue = [...state.queue];
   emit('queue');
@@ -359,6 +374,7 @@ export function removeFromQueue(pos) {
 export function moveInQueue(from, to) {
   if (from === to || from < 0 || from >= state.queue.length || to < 0 || to >= state.queue.length) return;
   const [r] = state.queue.splice(from, 1);
+  bumpQueue();
   state.queue.splice(to, 0, r);
   if (from === state.pos) state.pos = to;
   else if (from < state.pos && to >= state.pos) state.pos--;
@@ -368,6 +384,7 @@ export function moveInQueue(from, to) {
 }
 export function clearUpcoming() {
   state.queue = state.queue.slice(0, state.pos + 1);
+  bumpQueue();
   if (!isShuffleOn()) state.baseQueue = [...state.queue];
   emit('queue');
 }
@@ -393,18 +410,28 @@ export function mergeListenMs(ms) {
 }
 
 // ---------- 持久化 ----------
+// 队列与播放位置分开存：队列只在变化时写，位置每 800ms 写一次。
+// 以前每次都把整条队列（可能上千首）写进 IndexedDB，是持续写放大。
+let queueSig = '';
+// 队列版本号：任何会改动队列内容的操作都要 bump，
+// 否则「删一首再加一首」这种长度不变的情况会漏存
+function bumpQueue() { state.queueVer++; }
 function scheduleSave() {
   clearTimeout(state.saveTimer);
   state.saveTimer = setTimeout(saveState, 800);
 }
 function saveState() {
-  kvSet('playstate', {
-    queue: state.queue,
-    baseQueue: state.baseQueue,
-    pos: state.pos,
-    time: audio ? audio.currentTime || 0 : 0,
-    repeat: state.repeat,
-  }).catch(() => { });
+  const sig = `${state.queueVer}|${state.repeat}`;
+  if (sig !== queueSig) {
+    queueSig = sig;
+    kvSet('playstate', {
+      queue: state.queue,
+      baseQueue: state.baseQueue,
+      pos: state.pos,
+      repeat: state.repeat,
+    }).catch(() => { });
+  }
+  kvSet('playpos', { pos: state.pos, time: audio ? audio.currentTime || 0 : 0 }).catch(() => { });
   kvSet('listenMs', Math.round(state.listenMs)).catch(() => { });
 }
 export async function restoreState() {
@@ -416,8 +443,11 @@ export async function restoreState() {
     state.repeat = ps.repeat || 'all';
     state.pos = -1;
     if (state.queue.length) {
-      state.pos = Math.min(Math.max(0, ps.pos || 0), state.queue.length - 1);
-      await load(state.queue[state.pos], { autoplay: false, time: ps.time || 0 });
+      const pp = await kvGet('playpos');
+      const pos = Number.isInteger(pp?.pos) ? pp.pos : ps.pos;
+      const time = Number.isFinite(pp?.time) ? pp.time : ps.time;
+      state.pos = Math.min(Math.max(0, pos || 0), state.queue.length - 1);
+      await load(state.queue[state.pos], { autoplay: false, time: time || 0 });
       return true;
     }
   } catch (e) {
@@ -467,3 +497,4 @@ function setupMediaSession() {
   ms.setActionHandler('seekforward', (d) => seekBy(d.seekOffset || 10));
   try { ms.setActionHandler('stop', () => { audio.pause(); }); } catch { }
 }
+
