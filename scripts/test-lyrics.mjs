@@ -1,5 +1,5 @@
 // KRC 解码 + 解析 单元测试（Node 18+，浏览器同名 API）
-import { decodeKRC, parseKRC, parseLyrics } from '../js/lyrics.js';
+import { decodeKRC, parseKRC, parseLRC, parseLyrics } from '../js/lyrics.js';
 import zlib from 'node:zlib';
 
 // 两套 key 都要能解（酷狗官方缓存用 KEY_A，部分第三方工具用 KEY_B）
@@ -56,5 +56,29 @@ check('按时间排序', lines[1].t === 12);
 check('parseLyrics 识别 KRC', parseLyrics(decoded).length === 2);
 check('parseLyrics 识别 LRC', parseLyrics('[00:01.00]hello\n[00:02.00]world').length === 2);
 check('parseLyrics 空', parseLyrics(null).length === 0);
+
+// 5. 同一时间戳的多行不能整段丢弃（合唱 / 双时间戳行）
+{
+  const l = parseLRC('[00:10]第一句\n[00:10]第二句\n[00:20]第三句');
+  check('同时间戳行合并而非丢弃', l.length === 2 && l[0].text.includes('第一句') && l[0].text.includes('第二句'), l);
+}
+
+// 6. offset 把时间压成负数时，多行不能互相吞掉
+{
+  const l = parseLRC('[offset:+3000]\n[00:01]A\n[00:02]B');
+  check('offset 负时间不丢行', l.length === 2, l);
+}
+
+// 7. KRC 翻译行出现在正文之前时，要合并到正文而不是整行丢掉
+{
+  const l = parseKRC('[0,3000]/翻译\n[1000,2000]正文');
+  check('KRC 翻译在前被合并', l.length === 1 && l[0].text.includes('正文') && l[0].text.includes('翻译'), l);
+}
+
+// 8. KRC 行时长要保留（卡拉OK 填充需要真实演唱长度）
+{
+  const l = parseKRC('[1000,2500]唱一句');
+  check('KRC 行时长被保留', Math.abs(l[0].dur - 2.5) < 0.001, l[0]);
+}
 
 process.exit(fail ? 1 : 0);
