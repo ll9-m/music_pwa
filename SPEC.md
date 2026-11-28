@@ -121,7 +121,7 @@ try { ... } catch { toast('无法读取'); return; }
 - **本次新增断言**（防止修复回退）：
   - `scripts/test-metadata.js` 增加**规范构造**的 MP4/M4A 样本（修正现有假阳性用例），断言标题/歌手为文本、封面字节数正确；
   - `scripts/test-lyrics.mjs` 增加同一时间戳多行、`offset` 为负、KRC 翻译行在正文前三个用例；
-  - 新增 `scripts/test-invariants.mjs`：静态扫描源码断言关键不变量（`scan()` 内授权查询有超时、`musicDir` 恒在 `roots[0]`、`sw.js` 只删本应用前缀缓存、`promptDialog` 存在 `close+remove` 收口）。
+  - 新增 `scripts/test-invariants.mjs`：静态扫描源码断言关键不变量（`scan()` 内授权查询有超时、`musicDir` 恒在 `roots[0]`、`sw.js` 只删本应用前缀缓存、`promptDialog` 存在 `close+remove` 收口）；整改收尾时扩展到 **39 条**，覆盖 D1–D32、Q2/Q3/Q5/Q7/Q10、V4/V6、K3，以及 `index.html` 的 `APP_CACHE` 与 `sw.js` 的 `CACHE` 必须一致。
 - 覆盖率不设硬指标（零依赖、无覆盖率工具链）；以"缺陷清单逐条关闭 + 回归不破"为准。
 
 ## Boundaries
@@ -240,7 +240,7 @@ try { ... } catch { toast('无法读取'); return; }
    > D16 口径修订：初稿描述的"滑块方向键双跳"经复核不成立——`main.js` 对已聚焦的 `input` 已提前 `return`，不会同时触发原生步进与应用快捷键。实际存在且已修复的是**按钮聚焦时按空格被应用级快捷键抢走**（按钮无法用空格激活）。现以"焦点在可交互控件时不劫持空格/方向键（保留 `/`、`Escape`）"为准。
 4. **代码**：K1–K10 全部完成；死代码/死参数/零引用导出清零（保留 `ambient.debugState`，它被 `.smoke/glass-check.mjs` 用于性能测量）。
    > 行数口径修订：初稿写"`js/` 源码净行数不增加"。实测 `js/` **净增 261 行**（新增 562 / 删除 301），来源是缺陷修复本身（大标签重读、检索索引、状态合并等）与中文"为什么"注释，而非冗余代码；精简项的净减量无法在无独立提交边界时单独量化。改判标准为：**K1–K10 逐条落地 + 零未用 import + 零零引用导出 + 无重复工具函数**（已用脚本扫描核对：`hasArt`/`cachedArt`/`setTint`/`accentRgb`/`tinted`/`parseRgb` 引用数均为 0，`extOf/dirOf/nameOf` 收敛在 `js/util.js`）。
-5. **回归**：`npm test` ≥ 39/39（SW 资源 + 歌词 + 源码不变量 26/26）、`npm run test:metadata` ≥ 32/32（且 MP4 用例不再假阳性）全绿；冒烟脚本收集到的**未捕获异常与页面级 console error 为 0**（注入的假曲目播放失败产生的 `MediaError` 属测试数据无真实文件所致，预期内）。
+5. **回归**：`npm test` ≥ 39/39（SW 资源 + 歌词 + 源码不变量 39/39）、`npm run test:metadata` ≥ 32/32（且 MP4 用例不再假阳性）全绿；冒烟脚本收集到的**未捕获异常与页面级 console error 为 0**（注入的假曲目播放失败产生的 `MediaError` 属测试数据无真实文件所致，预期内）；Service Worker 上下文单独用 `.smoke/sw-check.mjs` 挂载 `service_worker` target 采集异常，确认 stale-while-revalidate 的 `waitUntil` 路径无 `InvalidStateError`。
 6. **交付**：按用户决定**只改本地、不提交 Git**（`sw.js` 缓存版本号已由 v25 升至 v26，`index.html` 的 `APP_CACHE` 同步为 v26）；提交需用户另行确认。
 
 ## Open Questions

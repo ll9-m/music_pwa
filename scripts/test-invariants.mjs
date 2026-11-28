@@ -134,10 +134,81 @@ const CHECKS = [
     id: 'D31', file: 'server.js', desc: '文件流错误被接住（不会让 Node 进程崩溃）',
     test: (s) => /stream\.on\('error'/.test(s),
   },
+  {
+    id: 'D10', file: 'js/views.js', desc: '搜索防抖可取消（清空/换页时能立刻丢弃待执行结果）',
+    test: (s) => fn(s, 'bindSearch').includes('return debounced') && /debounced\.cancel\(\)/.test(s),
+  },
+  {
+    id: 'D11', file: 'js/views.js', desc: 'IME 组合期间不触发过滤（拼音能正常上屏）',
+    test: (s) => /compositionstart/.test(s) && /compositionend/.test(s) && /if \(!composing\)/.test(s),
+  },
+  {
+    id: 'D12', file: 'js/views.js', desc: '文件夹详情带 key，导航签名优先用 key（跨文件夹自动退出多选）',
+    test: (s) => /nav\.detail\.key \?\? nav\.detail\.path/.test(s),
+  },
+  {
+    id: 'D32', file: 'sw.js', desc: 'SW 安装在关键资源缓存不足时失败；put 用 waitUntil；controllerchange 监听先于 register',
+    test: (s) => {
+      const html = read('index.html');
+      return /throw new Error\('资源缓存失败/.test(s)
+        && /e\.waitUntil\(cache\.put\(req, copy\)\)/.test(s)
+        && html.indexOf('controllerchange') >= 0
+        && html.indexOf('controllerchange') < html.indexOf("register('sw.js'");
+    },
+  },
+  {
+    id: 'Q2', file: 'js/ambient.js', desc: '涟漪在作用半径外早退（省掉每顶点的 exp/sin）',
+    test: (s) => /if \(w < -3\.5 \|\| w > 3\.5\) continue;/.test(s),
+  },
+  {
+    id: 'Q3', file: 'js/ambient.js', desc: '静态天空预渲染到离屏画布（不再每帧重建全屏渐变）',
+    test: (s) => /function buildSkyLayer\(\)/.test(s) && /S\.sky = document\.createElement\('canvas'\)/.test(s),
+  },
+  {
+    id: 'Q5', file: 'sw.js', desc: '静态资源改 stale-while-revalidate（命中缓存先返回，后台 waitUntil 更新）',
+    test: (s) => /cache\.match\(req\)/.test(s) && /e\.waitUntil\(network\)/.test(s),
+  },
+  {
+    id: 'Q7', file: 'js/player.js', desc: '播放状态拆成 playstate（队列）与 playpos（位置）两条键，避免整队写放大',
+    test: (s) => /kvSet\('playstate'/.test(s) && /kvSet\('playpos'/.test(s),
+  },
+  {
+    id: 'Q10', file: 'js/np.js', desc: '频谱画布不可见时停帧（不空跑 60fps）',
+    test: (s) => /canvas\.offsetParent !== null/.test(s),
+  },
+  {
+    id: 'V4', file: 'css/style.css', desc: '徽章/勾选的前景色统一走 --on-accent（暗色主题对比度达标）',
+    test: (s) => (s.match(/var\(--on-accent\)/g) || []).length >= 3,
+  },
+  {
+    id: 'V6', file: 'js/views.js', desc: '歌曲/专辑/歌手三页统一用 mountSearch（清除按钮 + Esc）',
+    test: (s) => (s.match(/mountSearch\(/g) || []).length >= 3,
+  },
+  {
+    id: 'K3', file: 'js/util.js', desc: 'extOf/dirOf/nameOf 收敛到 util.js，scanner/views 不再各写一份',
+    test: (s) => /export const extOf/.test(s) && /export const dirOf/.test(s) && /export const nameOf/.test(s)
+      && /from '\.\/util\.js'/.test(read('js/scanner.js'))
+      && /from '\.\/util\.js'/.test(read('js/views.js')),
+  },
+  {
+    id: 'CACHE', file: 'index.html', desc: 'index.html 的 APP_CACHE 与 sw.js 的 CACHE 一致（不一致会互删缓存导致首屏白屏）',
+    test: (s) => {
+      const m = s.match(/APP_CACHE = '([^']+)'/);
+      const sw = read('sw.js').match(/const CACHE = '([^']+)'/);
+      return !!(m && sw && m[1] === sw[1]);
+    },
+  },
 ];
 
 // 尚未修复的编号：只提示、不失败（修复落地后移入 ENFORCED）
-const ENFORCED = new Set(['D1', 'D2', 'D3', 'D4', 'D5', 'D7', 'D8', 'D9', 'D13', 'D14', 'D15', 'D16', 'D17', 'D18', 'D19', 'D20', 'D21', 'D23', 'D24', 'D25', 'D26', 'D27', 'D28', 'D29', 'D30', 'D31']);
+const ENFORCED = new Set([
+  'D1', 'D2', 'D3', 'D4', 'D5', 'D7', 'D8', 'D9', 'D10', 'D11', 'D12',
+  'D13', 'D14', 'D15', 'D16', 'D17', 'D18', 'D19', 'D20', 'D21', 'D23',
+  'D24', 'D25', 'D26', 'D27', 'D28', 'D29', 'D30', 'D31', 'D32',
+  'Q2', 'Q3', 'Q5', 'Q7', 'Q10',
+  'V4', 'V6',
+  'K3', 'CACHE',
+]);
 
 let pass = 0, fail = 0, pending = 0;
 for (const c of CHECKS) {

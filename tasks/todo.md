@@ -3,7 +3,7 @@
 规格：[`../SPEC.md`](../SPEC.md) ｜ 计划：[`plan.md`](plan.md)
 
 > 勾选规则：实现完成 **且** 验收通过 才勾选。每条任务附验证命令。
-> 通用验证：`npm test`（基线 37/37 → 现 39/39：SW 资源 39 + 歌词 + 源码不变量 26/26）、`npm run test:metadata`（基线 29/29 → 现 32/32）、`node .smoke/smoke.mjs`（需先 `node server.js 8080`，要求零未捕获异常）。
+> 通用验证：`npm test`（基线 37/37 → 现 39/39：SW 资源 39 + 歌词 + 源码不变量 39/39）、`npm run test:metadata`（基线 29/29 → 现 32/32）、`node .smoke/smoke.mjs`（需先 `node server.js 8080`，要求零未捕获异常）、`node .smoke/sw-check.mjs`（SW 上下文专项：挂载 service_worker target 采集异常，验证 stale-while-revalidate 的 `waitUntil` 路径安全）。
 
 ---
 
@@ -13,7 +13,7 @@
   - Acceptance:
     - `scripts/test-metadata.js` 的 MP4 用例改为**规范构造**（`data` 原子体 = `[type(1)][locale(3)][payload]`），且在修复前**必须失败**（证明原用例是假阳性）。
     - `scripts/test-lyrics.mjs` 新增 3 个用例：同一时间戳多行（两行都在）、`offset` 使时间变负（行不丢）、KRC 翻译行在正文之前（翻译被合并而不是丢弃）。
-    - 新增 `scripts/test-invariants.mjs`：静态扫描源码断言 4 条不变量——`scan()` 内授权查询有超时包裹、`musicDir` 恒在 `roots[0]`（`unshift`）、`sw.js` 只删本应用前缀缓存、`promptDialog` 有 `close()+remove()` 收口。
+    - 新增 `scripts/test-invariants.mjs`：静态扫描源码断言关键不变量——`scan()` 内授权查询有超时包裹、`musicDir` 恒在 `roots[0]`（`unshift`）、`sw.js` 只删本应用前缀缓存、`promptDialog` 有 `close()+remove()` 收口。**现已扩展到 39 条**：覆盖 D1–D32、Q2/Q3/Q5/Q7/Q10、V4/V6、K3，以及 `index.html` 的 `APP_CACHE` 与 `sw.js` 的 `CACHE` 必须一致（不一致会互删缓存导致首屏白屏）。
     - `package.json` 的 `test` 脚本串联新脚本。
   - Verify: `npm test` 全绿；故意破坏一处源码时不变量脚本必须报错（改完还原）。
   - Files: `scripts/test-metadata.js`、`scripts/test-lyrics.mjs`、`scripts/test-invariants.mjs`、`package.json`
@@ -130,4 +130,4 @@
   - Acceptance: `npm test`、`npm run test:metadata`、冒烟脚本全绿；`sw.js` 缓存版本号 +1 且与 `index.html` 的 `APP_CACHE` 一致；提交按编号分组；交付说明列出「编号 → 改动 → 验证方式」。
   - Verify: 逐项对照 SPEC 的 Success Criteria。
   - Files: `sw.js`、`index.html`、`SPEC.md`、`tasks/todo.md`
-  - 结果：缓存版本 v25 → **v26**（`sw.js` 与 `index.html` 的 `APP_CACHE` 一致）；`npm test` 全绿（SW 39/39、歌词全过、不变量 26/26）、`npm run test:metadata` 32/32；冒烟与多宽度 UI 检查通过。**按用户决定只改本地、不提交 Git**。
+  - 结果：缓存版本 v25 → **v26**（`sw.js` 与 `index.html` 的 `APP_CACHE` 一致）；`npm test` 全绿（SW 39/39、歌词全过、不变量 39/39）、`npm run test:metadata` 32/32；冒烟与多宽度 UI 检查通过。**按用户决定只改本地、不提交 Git**（后续用户指示已提交并推送到 origin/main）。
