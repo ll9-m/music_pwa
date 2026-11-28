@@ -1284,8 +1284,21 @@ function renderSettings() {
           <button class="btn ghost small" id="btnClearWp" ${wp.hasDir ? '' : 'disabled style="opacity:.5"'}>清除</button>
         </div>
       </div>
-      <div class="set-row"><div class="lab"><b>切换间隔</b><span>每张壁纸停留多久（视频按自身长度播完再换）</span></div>
+      <div class="set-row"><div class="lab"><b>切换方式</b><span>视频是播完再换，还是到点就换</span></div>
+        <select class="input" id="wpSwitch">
+          <option value="video-end" ${p.wallpaperSwitch !== 'timer' ? 'selected' : ''}>视频播完接着下一个</option>
+          <option value="timer" ${p.wallpaperSwitch === 'timer' ? 'selected' : ''}>定时切换</option>
+        </select>
+      </div>
+      <div class="set-row"><div class="lab"><b>${p.wallpaperSwitch === 'timer' ? '切换间隔' : '图片停留时长'}</b><span>${p.wallpaperSwitch === 'timer' ? '到点就换下一张（视频会从中间截断）' : '视频播完才换；图片按这个时长换'}</span></div>
         <select class="input" id="wpInterval">${[10, 30, 60, 180, 300].map(s => `<option value="${s}" ${Number(p.wallpaperInterval) === s ? 'selected' : ''}>${s < 60 ? s + ' 秒' : (s / 60) + ' 分钟'}</option>`).join('')}</select>
+      </div>
+      <div class="set-row"><div class="lab"><b>填充方式</b><span>壁纸源多为 1080p/720p，铺满会被拉伸放大、方形竖版还会被裁掉大半；默认按原始像素显示，留边用模糊填充</span></div>
+        <select class="input" id="wpFit">
+          <option value="blur" ${p.wallpaperFit !== 'contain' && p.wallpaperFit !== 'cover' ? 'selected' : ''}>不放大（模糊填充）</option>
+          <option value="contain" ${p.wallpaperFit === 'contain' ? 'selected' : ''}>完整显示（适配屏幕，不裁切）</option>
+          <option value="cover" ${p.wallpaperFit === 'cover' ? 'selected' : ''}>铺满（裁切放大）</option>
+        </select>
       </div>
       <div class="set-row"><div class="lab"><b>播放顺序</b></div>
         <select class="input" id="wpMode">
@@ -1395,6 +1408,15 @@ function renderSettings() {
   });
   wrap.querySelector('#wpInterval').addEventListener('change', (e) => {
     setPref('wallpaperInterval', Number(e.target.value));
+    wallpaper.applyPrefs();
+  });
+  wrap.querySelector('#wpSwitch').addEventListener('change', (e) => {
+    setPref('wallpaperSwitch', e.target.value);
+    wallpaper.applyPrefs();
+    renderContent();   // 间隔那行的标题/说明随切换方式变
+  });
+  wrap.querySelector('#wpFit').addEventListener('change', (e) => {
+    setPref('wallpaperFit', e.target.value);
     wallpaper.applyPrefs();
   });
   wrap.querySelector('#wpMode').addEventListener('change', (e) => {

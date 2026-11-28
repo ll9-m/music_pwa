@@ -210,6 +210,24 @@ const CHECKS = [
     id: 'WP3', file: 'js/views.js', desc: '设置页提供壁纸背景开关与目录选择入口',
     test: (s) => /id="swWallpaper"/.test(s) && /id="btnPickWp"/.test(s) && /wallpaper\.applyPrefs\(\)/.test(s),
   },
+  {
+    id: 'WP4', file: 'js/views.js', desc: '设置页提供切换方式（播完/定时）与填充方式（不放大/完整/铺满）',
+    test: (s) => /id="wpSwitch"/.test(s) && /id="wpFit"/.test(s) && /video-end/.test(s) && /wallpaperFit/.test(s),
+  },
+  {
+    id: 'WP5', file: 'css/style.css', desc: '壁纸默认不放大：前景按原始像素显示，铺满裁切只是可选项',
+    test: (s) => /fit-blur \.wp-media/.test(s) && /max-width: 100%/.test(s) && /fit-cover \.wp-media/.test(s),
+  },
+  {
+    // 填充方式的 class 挂在 .wp-slide 上；选择器若写成 #wallpaperLayer.fit-xxx 就永远匹配不上，
+    // 三种方式实际只生效默认那种（曾经踩过）。
+    id: 'WP6', file: 'css/style.css', desc: '填充方式的 CSS 选择器作用域正确（挂在 .wp-slide 上而不是 #wallpaperLayer）',
+    test: (s) => /\.wp-slide\.fit-(blur|contain|cover) \.wp-media/.test(s) && !/#wallpaperLayer\.fit-/.test(s),
+  },
+  {
+    id: 'WP7', file: 'js/wallpaper.js', desc: '定时切换模式下视频播完不推进（否则两种切换方式行为一样）',
+    test: (s) => /addEventListener\('ended'/.test(s) && /wallpaperSwitch === 'timer'/.test(s),
+  },
 ];
 
 // 尚未修复的编号：只提示、不失败（修复落地后移入 ENFORCED）
@@ -220,7 +238,7 @@ const ENFORCED = new Set([
   'Q2', 'Q3', 'Q5', 'Q7', 'Q10',
   'V4', 'V6',
   'K3', 'CACHE',
-  'WP1', 'WP2', 'WP3',
+  'WP1', 'WP2', 'WP3', 'WP4', 'WP5', 'WP6', 'WP7',
 ]);
 
 let pass = 0, fail = 0, pending = 0;

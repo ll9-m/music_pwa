@@ -3,7 +3,7 @@
 // 为什么要测：壁纸目录的两种形态（Steam 壁纸引擎的 project.json 条目、
 // 普通图片文件夹）挑文件的规则很容易改错，而挑错的后果是
 // "壁纸全没了"或"放了张预览图当动态壁纸"——都很难靠肉眼发现。
-import { chooseMedia, pickAll, mediaKind, sortItems } from '../js/wallpaper-lib.js';
+import { chooseMedia, pickAll, mediaKind, sortItems, switchDelayMs } from '../js/wallpaper-lib.js';
 
 let fail = 0;
 const check = (name, cond) => { console.log((cond ? '✓' : '✗') + ' ' + name); if (!cond) fail++; };
@@ -68,6 +68,17 @@ const sorted = sortItems([
 ]).map(x => x.title);
 check('数字标题按数值排序（2 在 10 前）', sorted.indexOf('壁纸 2') < sorted.indexOf('壁纸 10'));
 check('数字标题与其它标题都保留', sorted.length === 4);
+
+// ---------- 5. 切换时机 ----------
+// 视频播完模式：视频不按间隔切（靠 ended 事件），定时器只是防卡死的兜底
+check('video-end 模式下视频用兜底时长（30 分钟）', switchDelayMs('video', { switchMode: 'video-end', intervalSec: 10 }) === 30 * 60 * 1000);
+check('video-end 模式下图片按间隔换', switchDelayMs('image', { switchMode: 'video-end', intervalSec: 30 }) === 30000);
+// 定时模式：所有壁纸都按间隔换，视频会被截断
+check('timer 模式下视频按间隔换', switchDelayMs('video', { switchMode: 'timer', intervalSec: 10 }) === 10000);
+check('timer 模式下图片按间隔换', switchDelayMs('image', { switchMode: 'timer', intervalSec: 60 }) === 60000);
+check('间隔小于 5 秒时夹到 5 秒', switchDelayMs('image', { switchMode: 'timer', intervalSec: 1 }) === 5000);
+check('间隔非法时用默认 30 秒', switchDelayMs('image', { switchMode: 'timer', intervalSec: 'abc' }) === 30000);
+check('未指定切换方式时按视频播完处理', switchDelayMs('video', { intervalSec: 10 }) === 30 * 60 * 1000);
 
 console.log(`\n结果: ${fail ? fail + ' 项失败' : '全部通过'}`);
 process.exit(fail ? 1 : 0);

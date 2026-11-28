@@ -18,7 +18,9 @@ export const DEFAULTS = {
   shuffleOn: false,
   wallpaperOn: false,        // 用壁纸文件夹里的图片当液态玻璃主题的背景
   wallpaperMode: 'sequence', // sequence | shuffle
-  wallpaperInterval: 30,     // 秒（视频按自身长度播完再换）
+  wallpaperInterval: 30,     // 秒（图片停留时长；定时切换模式下所有壁纸都按它算）
+  wallpaperSwitch: 'video-end', // video-end（视频播完再换） | timer（到点就换）
+  wallpaperFit: 'blur',      // blur（不放大+模糊填充） | contain（完整显示） | cover（铺满裁切）
 };
 
 let _prefs = { ...DEFAULTS };

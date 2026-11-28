@@ -197,10 +197,35 @@ body.wp-on #wallpaperLayer { display: block; }
   opacity: 0; transition: opacity 1.4s ease;
 }
 #wallpaperLayer .wp-slide.on { opacity: 1; }
-#wallpaperLayer .wp-slide img,
-#wallpaperLayer .wp-slide video {
-  width: 100%; height: 100%; object-fit: cover; display: block;
+/* 前景媒体：默认「不放大」，按原始像素居中显示。
+   壁纸源常是 1080p/720p，铺满（cover）会把它拉伸放大，看起来像"放大某部分"还很糊；
+   方形/竖版壁纸在宽屏上被裁切，更是只看到局部。 */
+#wallpaperLayer .wp-media { position: absolute; display: block; }
+/* 填充方式：class 挂在 .wp-slide 上，选择器必须跟着走
+   （之前挂在 #wallpaperLayer 上，永远匹配不上，三种方式实际只生效了默认那种） */
+
+/* 铺满裁切：撑满视口，裁掉多余部分。源比视口小就会放大——所以它不是默认。 */
+#wallpaperLayer .wp-slide.fit-cover .wp-media { inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+/* 不放大：按原始像素显示（超过视口才等比缩小），绝不放大；
+   四周留边用同源模糊副本填。源比视口小也不会糊。 */
+#wallpaperLayer .wp-slide.fit-blur .wp-media {
+  left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain;
 }
+/* 完整显示：等比适配视口，完整可见不裁切（源比视口小时会放大，这是它的代价） */
+#wallpaperLayer .wp-slide.fit-contain .wp-media {
+  inset: 0; width: 100%; height: 100%; object-fit: contain;
+}
+/* 模糊底：把同一张壁纸放大 + 模糊后铺满，填掉留边又不抢主体 */
+#wallpaperLayer .wp-back {
+  position: absolute; inset: 0;
+  background-size: cover; background-position: center;
+  filter: blur(26px) brightness(.5);
+  transform: scale(1.14);
+  opacity: 0; transition: opacity .8s ease;
+}
+#wallpaperLayer .wp-slide.fit-blur .wp-back { opacity: 1; }
 /* 中心留亮、四周压暗：既保住壁纸本身的颜色，又让文字始终有底 */
 #wallpaperLayer .wp-scrim {
   position: absolute; inset: 0; pointer-events: none;

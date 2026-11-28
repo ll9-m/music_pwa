@@ -15,7 +15,7 @@ import * as db from './db.js';
 import { prefs, setPref } from './prefs.js';
 import { toast } from './ui.js';
 import * as ambient from './ambient.js';
-import { chooseMedia, pickAll, sortItems, mediaKind } from './wallpaper-lib.js';
+import { chooseMedia, pickAll, sortItems, mediaKind, switchDelayMs } from './wallpaper-lib.js';
 
 const HANDLE_KEY = 'wallpaperDir';
 const MAX_ITEMS = 400;   // 再多 blob 引用太多没必要
@@ -109,10 +109,41 @@ function ensureDom() {
 
 function scheduleNext(item) {
   clearTimeout(state.timer);
-  const sec = Math.max(5, Number(prefs().wallpaperInterval) || 30);
-  // 视频按自身长度自然结束（ended 事件里会换下一张），定时器只是兜底
-  const ms = item && item.kind === 'video' ? Math.max(sec * 1000, 60000) : sec * 1000;
+  const ms = switchDelayMs(item && item.kind, {
+    switchMode: prefs().wallpaperSwitch,
+    intervalSec: prefs().wallpaperInterval,
+  });
   state.timer = setTimeout(() => nextItem(), ms);
+}
+
+/** 当前填充方式对应的 class：blur（默认，不放大+模糊填充）/ contain（完整显示）/ cover（铺满裁切） */
+function fitClass() {
+  const fit = prefs().wallpaperFit;
+  return 'fit-' + (fit === 'contain' || fit === 'cover' ? fit : 'blur');
+}
+
+/**
+ * 取视频的一帧做模糊底图。
+ * 直接再开一路 <video> 解码太贵（壁纸常是 4K），抓一帧缩到 64px 足够当底。
+ */
+function posterOf(v) {
+  return new Promise((resolve) => {
+    const draw = () => {
+      try {
+        const w = 64;
+        const h = Math.max(1, Math.round(w * (v.videoHeight || 9) / (v.videoWidth || 16)));
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        c.getContext('2d').drawImage(v, 0, 0, w, h);
+        resolve(c.toDataURL('image/jpeg', 0.72));
+      } catch { resolve(null); }
+    };
+    if (v.readyState >= 2) draw();
+    else {
+      v.addEventListener('loadeddata', draw, { once: true });
+      setTimeout(() => resolve(null), 2000);
+    }
+  });
 }
 
 function showItem(i) {
@@ -130,7 +161,16 @@ function showItem(i) {
   // 先安排下一次切换：这样即使下面建媒体元素的代码抛错，
   // 也不会留下一个属于上一张的旧定时器（它会以过期的 index 把我们切回去）
   scheduleNext(item);
+  next.className = 'wp-slide ' + fitClass();
   next.replaceChildren();
+
+  const back = document.createElement('div');
+  back.className = 'wp-back';
+  const media = document.createElement(item.kind === 'video' ? 'video' : 'img');
+  media.className = 'wp-media';
+  const fit = fitClass();
+  // 留边要不要用同源模糊副本填：只有「不放大」模式要（完整显示留纯色边，铺满裁切没有边）
+  const needsBack = fit === 'fit-blur';
   let faded = false;
   const fadeIn = () => {
     if (faded) return;
@@ -141,26 +181,33 @@ function showItem(i) {
     state.front = nextIdx;   // 直接记成「当前可见的那张」，不做翻转推算
   };
   if (item.kind === 'video') {
-    const v = document.createElement('video');
+    const v = media;
     v.muted = true;
     v.playsInline = true;
     v.loop = false;
     v.preload = 'auto';
     v.addEventListener('canplay', fadeIn, { once: true });
-    v.addEventListener('ended', () => nextItem(), { once: true });
+    // 只有「视频播完接着下一个」模式下，播完才推进。
+    // 定时切换模式下视频播完必须不推进——否则两种模式行为一样，用户设的间隔就没意义了。
+    v.addEventListener('ended', () => {
+      if (prefs().wallpaperSwitch === 'timer') return;
+      nextItem();
+    }, { once: true });
     v.src = item.url;
-    next.appendChild(v);
+    next.append(back, v);
     // 必须先入 DOM 再播：脱离文档的媒体元素 play() 可能被拒
     try { v.play().catch(() => fadeIn()); } catch { fadeIn(); }
     setTimeout(fadeIn, 2500);   // 解码失败也要能切走
+    if (needsBack) posterOf(v).then((p) => { if (p && token === state.token) back.style.backgroundImage = `url(${p})`; });
   } else {
-    const img = document.createElement('img');
+    const img = media;
     img.alt = '';
     img.decoding = 'async';
     img.addEventListener('load', fadeIn, { once: true });
     img.src = item.url;
-    next.appendChild(img);
+    next.append(back, img);
     setTimeout(fadeIn, 1500);
+    if (needsBack) back.style.backgroundImage = `url(${item.url})`;
   }
 }
 
@@ -212,11 +259,12 @@ export function syncTheme() {
   }
 }
 
-/** 偏好变了（开关 / 间隔 / 顺序）后调用 */
+/** 偏好变了（开关 / 间隔 / 顺序 / 填充方式）后调用 */
 export function applyPrefs() {
   syncTheme();
   const item = state.items[state.index];
-  if (item && state.timer) scheduleNext(item);
+  // 填充方式改了要立刻重画当前这张：否则要等下一次切换才生效
+  if (item && state.timer) showItem(state.index);
 }
 
 /* ---------------- 目录句柄 ---------------- */

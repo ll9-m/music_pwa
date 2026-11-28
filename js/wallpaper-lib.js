@@ -65,3 +65,17 @@ export function sortItems(items) {
   const coll = new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: 'base' });
   return [...items].sort((a, b) => coll.compare(a.title || '', b.title || ''));
 }
+
+/**
+ * 距离下一张壁纸还有多久（毫秒）。
+ *
+ * 两种切换方式：
+ *   - 'video-end'：视频播完才换（靠 ended 事件推进），这里的时长只是防卡死的兜底；
+ *   - 'timer'     ：所有壁纸都按固定间隔换，视频到点直接切（会截断）。
+ * 图片在两种方式下都按间隔换。
+ */
+export function switchDelayMs(kind, { switchMode = 'video-end', intervalSec = 30 } = {}) {
+  const sec = Math.max(5, Number(intervalSec) || 30);
+  if (kind === 'video' && switchMode !== 'timer') return 30 * 60 * 1000;  // 等播完，30 分钟兜底
+  return sec * 1000;
+}
