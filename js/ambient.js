@@ -7,7 +7,7 @@
 //   4. 星尘 —— 种子化伪随机函数布置的上升光点
 //   5. 节奏 —— 低频能量抬高浪高、触发涟漪扩散与整体提亮
 // ============================================================
-import { getAnalyser } from './eq.js';
+import { getAnalyser, getBeatAnalyser, ensureGraph } from './eq.js';
 
 /* ---------------- 1. 三维单纯形噪声 ---------------- */
 
@@ -241,10 +241,11 @@ const S = {
   jsMs: 0,           // JS 侧每帧耗时（用来判断瓶颈在计算还是光栅化）
 };
 
-const A = { bass: 0, mid: 0, high: 0, energy: 0 };
+const A = { bass: 0, mid: 0, high: 0, energy: 0, pulse: 0 };
 let freqData = null;
 let lastBeatAt = 0;
 let bassAvg = 0.1;
+let bassSlow = 0.1;
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -356,9 +357,10 @@ function avg(data, a, b) {
 }
 
 function sampleAudio(now) {
-  const an = getAnalyser();
+  // 优先用低平滑的节奏分析器：0.82 平滑下低频电平几乎是一条直线，鼓点推不动海面
+  const an = getBeatAnalyser() || getAnalyser();
   if (!an) {
-    A.bass *= 0.94; A.mid *= 0.94; A.high *= 0.94; A.energy *= 0.94;
+    A.bass *= 0.94; A.mid *= 0.94; A.high *= 0.94; A.energy *= 0.94; A.pulse *= 0.9;
     S.beat *= 0.9;
     return;
   }
@@ -374,17 +376,24 @@ function sampleAudio(now) {
   const tm = avg(freqData, b0, b1);
   const th = avg(freqData, b1, b2);
 
+  // 起音（onset）：低频电平相对慢速基线的正向突增，快起慢落。
+  // 用「相对突增」而不是「电平」驱动，恒定的大音量才不会把响应钉死在最大值。
+  bassSlow += (tb - bassSlow) * 0.08;
+  const rise = Math.max(0, tb - bassSlow);
+  A.pulse = Math.max(A.pulse * 0.86, Math.min(1, rise * 3.4));
+
   A.bass += (tb - A.bass) * 0.34;
   A.mid += (tm - A.mid) * 0.22;
   A.high += (th - A.high) * 0.18;
   A.energy += (A.bass * 0.58 + A.mid * 0.28 + A.high * 0.14 - A.energy) * 0.2;
 
   // 自适应节拍检测：低频显著高于近期均值 → 一次鼓点
-  bassAvg += (A.bass - bassAvg) * 0.02;
-  if (A.bass > bassAvg * 1.32 && A.bass > 0.2 && now - lastBeatAt > 200) {
-    const strength = Math.min(1, (A.bass - bassAvg) * 3.2);
+  // 基线要跟得上节奏（0.02 太慢，密集鼓点会被当成持续高电平而漏检）
+  bassAvg += (tb - bassAvg) * 0.05;
+  if (tb > bassAvg * 1.18 && tb > 0.15 && now - lastBeatAt > 180) {
+    const strength = Math.min(1, (tb - bassAvg) * 3.2);
     S.beat = Math.max(S.beat, 0.55 + strength * 0.45);
-    S.ripples.push({ r: 4, amp: 1.4 + A.bass * 4.2 });
+    S.ripples.push({ r: 4, amp: 1.4 + tb * 4.2 });
     if (S.ripples.length > 4) S.ripples.shift();
     lastBeatAt = now;
   }
@@ -475,7 +484,7 @@ function drawSky(ctx) {
   else { ctx.fillStyle = SKY_STOPS[0]; ctx.fillRect(0, 0, W, H); }
 
   // 地平线光晕：能量越强越亮，作为线框的「环境光」
-  const a = Math.min(1, 0.1 + A.energy * 0.2 + S.beat * 0.12);
+  const a = Math.min(1, 0.1 + A.energy * 0.2 + A.pulse * 0.2 + S.beat * 0.14);
   if (S.glow) {
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = a;
@@ -488,8 +497,9 @@ function drawSky(ctx) {
 
 function drawSea(ctx, dt) {
   const { nx, nz } = S;
-  // 节奏抬高浪高；静音时也保留基础起伏
-  const amp = 1 + A.energy * 1.15 + S.beat * 0.28;
+  // 节奏抬高浪高；静音时也保留基础起伏。起音（pulse）负责「鼓点一顿一顿」的推背感
+  const amp = 1 + A.energy * 0.7 + A.pulse * 0.95 + S.beat * 0.35;
+  S.amp = amp;
 
   // 涟漪先推进一步
   for (const rp of S.ripples) {
@@ -599,7 +609,8 @@ function drawSea(ctx, dt) {
   // --- 辉光层（加色、宽描边）+ 清晰层；线宽随雾级变细，形成透视 ---
   const HGW = [6.5, 4.6, 3];
   const CGW = [1.3, 1, 0.75];
-  const lightUp = 1 + A.high * 0.5 + S.beat * 0.4;
+  const lightUp = 1 + A.high * 0.4 + A.pulse * 0.75 + S.beat * 0.5;
+  S.lightUp = lightUp;
   ctx.globalCompositeOperation = 'lighter';
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -760,7 +771,10 @@ export function setEnabled(on) {
 }
 
 export function syncTheme() {
-  setEnabled(document.documentElement.dataset.theme === 'glass');
+  const glass = document.documentElement.dataset.theme === 'glass';
+  // 频谱动画和均衡器都关着时分析器不会建：切到玻璃主题要主动补上，否则海面完全没有音频数据
+  if (glass) ensureGraph();
+  setEnabled(glass);
 }
 
 // 供自动化验证/调试读取
@@ -770,6 +784,8 @@ export function debugState() {
     time: S.time,
     grid: { nx: S.nx, nz: S.nz, quality: S.qIndex },
     audio: { ...A, beat: S.beat },
+    amp: S.amp || 1,
+    lightUp: S.lightUp || 1,
     ripples: S.ripples.length,
     mode: MODES[S.modeA].zh,
     avgFrameMs: S.fps.avg,

@@ -246,6 +246,13 @@ const CHECKS = [
     id: 'T4', file: 'css/style.css', desc: '染色规则只在 html.tint-on 下生效，玻璃主题不叠色雾层',
     test: (s) => /html\.tint-on #tintLayer/.test(s) && /html\[data-theme="glass"\] #tintLayer \{ display: none/.test(s),
   },
+  {
+    // 壁纸目录句柄与音乐根共用一张 handles 表；不过滤的话壁纸里的 .opus/.webm 会被当成歌曲扫进音乐库
+    id: 'SC1', file: 'js/scanner.js', desc: '恢复/授权句柄时只认 musicDir 与 root: 前缀（壁纸目录句柄不能被当成音乐根）',
+    test: (s) => /const isMusicKey/.test(s)
+      && fn(s, 'restoreSavedRoot').includes('isMusicKey(rec && rec.key)')
+      && fn(s, 'authorizeSavedHandle').includes('isMusicKey(rec.key)'),
+  },
 ];
 
 // 尚未修复的编号：只提示、不失败（修复落地后移入 ENFORCED）
@@ -258,6 +265,7 @@ const ENFORCED = new Set([
   'K3', 'CACHE',
   'WP1', 'WP2', 'WP3', 'WP4', 'WP5', 'WP6', 'WP7',
   'T1', 'T2', 'T3', 'T4',
+  'SC1',
 ]);
 
 let pass = 0, fail = 0, pending = 0;

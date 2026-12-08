@@ -33,6 +33,8 @@ async function boot() {
   np.init();
 
   player.init(audio, views.trackByRel, () => eq.ensureGraph(audio));
+  // 先把 audio 元素登记给 eq：之后切到玻璃主题时 ambient 才能主动补建分析器
+  eq.registerAudio(audio);
   tint.init();
   audio.addEventListener('play', () => eq.resumeCtx());
   bindFocusScan();

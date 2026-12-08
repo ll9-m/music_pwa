@@ -50,6 +50,12 @@ function updateName() {
 }
 
 // ---------- 来源设置 ----------
+/**
+ * handles 表是共用的：壁纸模块也往里存目录句柄（key=wallpaperDir）。
+ * 恢复时只认自己的两种 key，否则壁纸目录会被当成音乐根扫进来。
+ */
+const isMusicKey = (key) => key === 'musicDir' || (typeof key === 'string' && key.startsWith('root:'));
+
 /** 设置/替换主文件夹（rel 无前缀，保持与老库兼容） */
 export async function setFsaRoot(handle, { persist = true } = {}) {
   state.mode = 'fsa';
@@ -440,6 +446,7 @@ export async function restoreSavedRoot() {
     let granted = 0;
     const pending = [];
     for (const rec of recs) {
+      if (!isMusicKey(rec && rec.key)) continue;
       const h = rec && rec.handle;
       if (!h || typeof h.queryPermission !== 'function') continue;
       const perm = await withTimeout(h.queryPermission({ mode: 'read' }), 2000, 'prompt');
@@ -467,6 +474,7 @@ export async function authorizeSavedHandle() {
   const pending = state.savedHandles || [];
   if (!pending.length) return false;
   const rec = pending[0];
+  if (!isMusicKey(rec.key)) { state.savedHandles = pending.slice(1); return state.savedHandles.length === 0; }
   const perm = await withTimeout(rec.handle.requestPermission({ mode: 'read' }), 10000, 'denied');
   if (perm !== 'granted') return false;
   // 主目录必须置首：getFile() 默认按 roots[0] 解析无前缀的 rel，
