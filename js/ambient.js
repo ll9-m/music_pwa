@@ -147,30 +147,55 @@ let STYLE_HALO = [];
 let SKY_STOPS = [];
 let SEA_STOPS = [];
 let BODY_STROKE = 'rgba(2, 11, 9, .6)';
+let GLOW_RGB = [];
+let DUST_RGB = [160, 240, 220];
+
+// 封面主色混色：各图层按不同比例往主色靠，保留「深谷暗、浪尖亮」的层次
+const BASE_SKY_RGB = [[3, 8, 6], [4, 18, 15], [5, 25, 20], [2, 10, 8]];
+const BASE_SEA_RGB = [[4, 18, 15], [4, 22, 18], [2, 12, 10], [1, 6, 5]];
+const BASE_GLOW_RGB = [[70, 230, 176], [46, 150, 170]];
+const BASE_DUST_RGB = [160, 240, 220];
+const BAND_MIX = [0.34, 0.55, 0.82, 0.46];
+const SKY_MIX = 0.2;
+const SEA_MIX = 0.18;
+const GLOW_MIX = 0.85;
+const DUST_MIX = 0.7;
+
+let tintCur = { rgb: [66, 214, 166], k: 0 };   // k=0 即主题默认配色
+let tintFrom = null;
+let tintTo = null;
+let tintT = 1;
+let tintStep = 0;
+
+const mixRgb = (base, w) => {
+  const k = tintCur.k * w;
+  return [
+    Math.round(base[0] + (tintCur.rgb[0] - base[0]) * k),
+    Math.round(base[1] + (tintCur.rgb[1] - base[1]) * k),
+    Math.round(base[2] + (tintCur.rgb[2] - base[2]) * k),
+  ];
+};
 
 const css = (rgb, a) => (a === undefined
   ? `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`
   : `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a})`);
 
 function rebuildStyles() {
-  SKY_STOPS = [
-    css([3, 8, 6]),
-    css([4, 18, 15]),
-    css([5, 25, 20]),
-    css([2, 10, 8]),
-  ];
+  SKY_STOPS = BASE_SKY_RGB.map(c => css(mixRgb(c, SKY_MIX)));
   SEA_STOPS = [
-    css([4, 18, 15], 0),
-    css([4, 22, 18], 0.55),
-    css([2, 12, 10], 0.8),
-    css([1, 6, 5], 0.92),
+    css(mixRgb(BASE_SEA_RGB[0], SEA_MIX), 0),
+    css(mixRgb(BASE_SEA_RGB[1], SEA_MIX), 0.55),
+    css(mixRgb(BASE_SEA_RGB[2], SEA_MIX), 0.8),
+    css(mixRgb(BASE_SEA_RGB[3], SEA_MIX), 0.92),
   ];
   BODY_STROKE = css([2, 11, 9], 0.6);
+  GLOW_RGB = BASE_GLOW_RGB.map(c => mixRgb(c, GLOW_MIX));
+  DUST_RGB = mixRgb(BASE_DUST_RGB, DUST_MIX);
 
   STYLE_CRISP = [];
   STYLE_HALO = [];
   for (let b = 0; b < BAND_COUNT; b++) {
-    const [r, g, bl] = BAND_RGB[b];
+    const [r, g, bl] = mixRgb(BAND_RGB[b], BAND_MIX[b]);
     for (let f = 0; f < FOG_COUNT; f++) {
       const k = FOG_STEPS[f];
       STYLE_CRISP.push(`rgba(${r},${g},${bl},${(0.8 * k).toFixed(3)})`);
@@ -435,8 +460,8 @@ function buildSkyLayer() {
   const span = Math.max(W, H);
   const hy = H * 0.52 - H * 0.06;
   const glow = S.ctx.createRadialGradient(W * 0.5, hy, 0, W * 0.5, hy, span * 0.72);
-  const g1 = [70, 230, 176];
-  const g2 = [46, 150, 170];
+  const g1 = GLOW_RGB[0];
+  const g2 = GLOW_RGB[1];
   glow.addColorStop(0, `rgba(${g1[0]},${g1[1]},${g1[2]},1)`);
   glow.addColorStop(0.42, `rgba(${g2[0]},${g2[1]},${g2[2]},0.42)`);
   glow.addColorStop(1, 'rgba(3,8,6,0)');
@@ -611,7 +636,7 @@ function drawDust(ctx) {
     const twinkle = 0.45 + 0.55 * Math.sin(t * 2.1 + d.seed * 40);
     const a = (1 - depth / 170) * (0.22 + d.seed * 0.34) * twinkle * (1 + A.high * 1.2);
     const r = (0.7 + d.seed * 1.5) * (1 + S.beat * 0.3);
-    ctx.fillStyle = `rgba(160,240,220,${Math.min(0.7, a).toFixed(3)})`;
+    ctx.fillStyle = `rgba(${DUST_RGB[0]},${DUST_RGB[1]},${DUST_RGB[2]},${Math.min(0.7, a).toFixed(3)})`;
     ctx.beginPath();
     ctx.arc(px, py, r, 0, 6.2832);
     ctx.fill();
@@ -622,6 +647,7 @@ function drawDust(ctx) {
 function drawOnce(now) {
   const ctx = S.ctx;
   if (!ctx) return;
+  stepTint(Infinity);
   updateCamera(1 / 60);
   drawSky(ctx);
   drawSea(ctx, 1 / 60);
@@ -642,6 +668,7 @@ function frame(now) {
   if (document.visibilityState === 'visible') {
     S.time += dt;
     sampleAudio(now);
+    stepTint(dt);
 
     // 模式轮换：到点后 1.2s 交叉过渡
     S.modeClock += dt * 1000;
@@ -682,11 +709,38 @@ function frame(now) {
   }
 }
 
+// 封面主色 → 海面配色。过渡约 1.4s；关闭画布或用户要求减少动效时直接到位。
+function stepTint(dt) {
+  if (tintT >= 1 || !tintTo) return;
+  tintT = Math.min(1, tintT + dt / 1.4);
+  const e = tintT * tintT * (3 - 2 * tintT);
+  tintCur = {
+    rgb: tintFrom.rgb.map((v, i) => v + (tintTo.rgb[i] - v) * e),
+    k: tintFrom.k + (tintTo.k - tintFrom.k) * e,
+  };
+  rebuildStyles();
+  // 静态天空是整屏重画：过渡期间每三帧重画一次足够，最后一帧必须落到终值
+  if (S.canvas && (tintT >= 1 || (tintStep++ % 3) === 0)) buildSkyLayer();
+}
+
+export function setTint(rgb) {
+  const to = rgb ? { rgb: [...rgb], k: 1 } : { rgb: [...tintCur.rgb], k: 0 };
+  if (tintTo && tintTo.k === to.k && tintTo.rgb.every((v, i) => v === to.rgb[i])) return;
+  tintFrom = { rgb: [...tintCur.rgb], k: tintCur.k };
+  tintTo = to;
+  tintT = 0;
+  tintStep = 0;
+  if (!S.enabled || reducedMotion.matches) stepTint(Infinity);
+}
+
 export function setEnabled(on) {
   if (S.enabled === on) return;
   S.enabled = on;
   if (on) {
     ensureDom();
+    rebuildStyles();
+    buildSkyLayer();
+    stepTint(Infinity);
     S.canvas.hidden = false;
     S.veil.hidden = false;
     S.last = performance.now();
@@ -720,5 +774,6 @@ export function debugState() {
     mode: MODES[S.modeA].zh,
     avgFrameMs: S.fps.avg,
     jsMs: Math.round(S.jsMs * 100) / 100,
+    tint: { k: Math.round(tintCur.k * 100) / 100, rgb: tintCur.rgb.map(Math.round) },
   };
 }

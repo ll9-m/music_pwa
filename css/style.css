@@ -237,6 +237,61 @@ body.wp-on #wallpaperLayer { display: block; }
   #wallpaperLayer .wp-slide { transition: none; }
 }
 
+/* ---------------- 封面主色氛围染色 ----------------
+   --tint-rgb 由 js/tint.js 写在 <html> 上（"r g b" 空格分隔），配合 html.tint-on 生效；
+   开关关闭或没有封面时这些规则整体不匹配，界面回到主题默认色。
+   液态玻璃主题不加色雾层 —— 那里的海面配色由 ambient.js 直接混向主色。 */
+html[data-theme="light"] { --tint-strength: .2; }
+html[data-theme="dark"] { --tint-strength: .52; }
+
+#tintLayer {
+  position: fixed; inset: 0; z-index: -1;
+  pointer-events: none; overflow: hidden;
+  opacity: 0; transition: opacity .9s ease;
+}
+html.tint-on #tintLayer { opacity: calc(var(--tint-strength) * (1 + var(--tint-energy, 0) * .32)); }
+html[data-theme="glass"] #tintLayer { display: none; }
+
+#tintLayer .tb {
+  position: absolute; border-radius: 50%;
+  background: radial-gradient(closest-side,
+    rgb(var(--tint-rgb, 46 107 94) / .88),
+    rgb(var(--tint-rgb, 46 107 94) / .34) 56%,
+    rgb(var(--tint-rgb, 46 107 94) / 0));
+  will-change: transform;
+  animation: tintDrift 34s ease-in-out infinite alternate;
+}
+#tintLayer .tb1 { width: 64vmax; height: 64vmax; left: -16vmax; top: -20vmax; }
+#tintLayer .tb2 { width: 58vmax; height: 58vmax; right: -14vmax; bottom: -22vmax; animation-duration: 43s; animation-direction: alternate-reverse; }
+#tintLayer .tb3 { width: 42vmax; height: 42vmax; left: 36%; top: 28%; animation-duration: 29s; opacity: .72; }
+
+@keyframes tintDrift {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(7vmax, 5vmax, 0) scale(1.2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #tintLayer .tb { animation: none; }
+}
+
+/* 播放条：顶边光带 + 底部向上的一层淡染。伪元素 z-index:-1 —— 面板自身是层叠上下文，
+   所以它压在面板背景之上、控件与进度线之下，不会盖住任何可交互内容。 */
+html.tint-on #playbar::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    linear-gradient(90deg,
+      rgb(var(--tint-rgb, 46 107 94) / 0),
+      rgb(var(--tint-rgb, 46 107 94) / .92) 50%,
+      rgb(var(--tint-rgb, 46 107 94) / 0)) top / 100% 2px no-repeat,
+    linear-gradient(0deg, rgb(var(--tint-rgb, 46 107 94) / .17), rgb(var(--tint-rgb, 46 107 94) / 0) 80%);
+  opacity: calc(.62 + var(--tint-energy, 0) * .38);
+  transition: opacity .5s ease;
+}
+html.tint-on #sidebar::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 230px; z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(0deg, rgb(var(--tint-rgb, 46 107 94) / .2), rgb(var(--tint-rgb, 46 107 94) / 0));
+}
+
 /* ---------------- 布局骨架 ---------------- */
 :root { --rail: 238px; --playbar-h: 76px; }
 

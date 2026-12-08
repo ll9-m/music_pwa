@@ -9,6 +9,7 @@ import * as eq from './eq.js';
 import { toast, closeMenu } from './ui.js';
 import * as ambient from './ambient.js';
 import * as wallpaper from './wallpaper.js';
+import * as tint from './tint.js';
 
 // preload='metadata'：只取时长/标签，不把整首歌缓冲进内存
 const audio = new Audio();
@@ -32,6 +33,7 @@ async function boot() {
   np.init();
 
   player.init(audio, views.trackByRel, () => eq.ensureGraph(audio));
+  tint.init();
   audio.addEventListener('play', () => eq.resumeCtx());
   bindFocusScan();
   bindRadioProvider();

@@ -228,6 +228,24 @@ const CHECKS = [
     id: 'WP7', file: 'js/wallpaper.js', desc: '定时切换模式下视频播完不推进（否则两种切换方式行为一样）',
     test: (s) => /addEventListener\('ended'/.test(s) && /wallpaperSwitch === 'timer'/.test(s),
   },
+  {
+    id: 'T1', file: 'sw.js', desc: '封面染色的新模块进入预缓存清单（离线也要能用）',
+    test: (s) => /'\.\/js\/tint\.js'/.test(s),
+  },
+  {
+    // 模块写了却忘了 init：功能静默失效，界面上看不出任何异常
+    id: 'T2', file: 'js/main.js', desc: 'tint.init() 在启动流程里被调用',
+    test: (s) => /import \* as tint from '\.\/tint\.js'/.test(s) && /tint\.init\(\)/.test(s),
+  },
+  {
+    id: 'T3', file: 'js/views.js', desc: '设置页提供封面氛围染色开关',
+    test: (s) => /id="swTint"/.test(s) && /setPref\('tintOn'/.test(s) && /tint\.refresh\(\)/.test(s),
+  },
+  {
+    // 色雾层若不挂在 html.tint-on 下，没有封面时也会给界面罩一层默认色
+    id: 'T4', file: 'css/style.css', desc: '染色规则只在 html.tint-on 下生效，玻璃主题不叠色雾层',
+    test: (s) => /html\.tint-on #tintLayer/.test(s) && /html\[data-theme="glass"\] #tintLayer \{ display: none/.test(s),
+  },
 ];
 
 // 尚未修复的编号：只提示、不失败（修复落地后移入 ENFORCED）
@@ -239,6 +257,7 @@ const ENFORCED = new Set([
   'V4', 'V6',
   'K3', 'CACHE',
   'WP1', 'WP2', 'WP3', 'WP4', 'WP5', 'WP6', 'WP7',
+  'T1', 'T2', 'T3', 'T4',
 ]);
 
 let pass = 0, fail = 0, pending = 0;

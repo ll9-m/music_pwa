@@ -11,6 +11,7 @@ import { BACKUP_SCHEMA, trackIdOf, metaKeyOf, buildBackup, parseBackup } from '.
 import { dirOf } from './util.js';
 import * as ambient from './ambient.js';
 import * as wallpaper from './wallpaper.js';
+import * as tint from './tint.js';
 
 export const APP_VERSION = '1.1.0';
 
@@ -1266,6 +1267,11 @@ function renderSettings() {
           <button data-t="glass" class="${p.theme === 'glass' ? 'active' : ''}">液态玻璃</button>
         </div>
       </div>
+      <div class="set-row">
+        <span class="icon-btn" style="cursor:default">${icon('disc')}</span>
+        <div class="lab"><b>封面氛围染色</b><span>播放时用当前歌曲封面的主色给界面染色：背景色雾、播放条光带与强调色都跟着专辑变（液态玻璃主题改为把海面配色混向主色）</span></div>
+        <label class="switch"><input type="checkbox" id="swTint" ${p.tintOn ? 'checked' : ''}><span class="knob"></span></label>
+      </div>
     </div>
 
     <h2>壁纸背景</h2>
@@ -1386,7 +1392,12 @@ function renderSettings() {
     applyTheme(b.dataset.t);
     ambient.syncTheme();
     wallpaper.syncTheme();
+    tint.refresh();
     renderContent();
+  });
+  wrap.querySelector('#swTint').addEventListener('change', (e) => {
+    setPref('tintOn', e.target.checked);
+    tint.refresh();
   });
   // 壁纸背景（仅液态玻璃主题生效）
   wrap.querySelector('#swWallpaper').addEventListener('change', (e) => {
@@ -1549,6 +1560,7 @@ function renderSettings() {
         applyTheme(prefs().theme);
         ambient.syncTheme();   // 玻璃主题要同步启用背景画布，只换 CSS 变量是不够的
         wallpaper.syncTheme(); // 壁纸背景同理：接管时要把海面关掉
+        tint.refresh();        // 备份里带着开关与主题，染色要跟着重算
       }
       await loadFromDB();
       renderContent();
