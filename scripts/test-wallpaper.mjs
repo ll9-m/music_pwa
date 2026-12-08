@@ -27,13 +27,27 @@ const videoItem = chooseMedia(
 check('video 条目取主文件而不是预览图', videoItem && videoItem.name.endsWith('.mp4') && videoItem.kind === 'video');
 check('video 条目带上标题', videoItem && videoItem.title === '鬼刀');
 
-// scene 条目：主文件是 scene.pkg，浏览器放不了，必须退回 preview
+// scene 条目：主文件是 scene.pkg / scene.json，浏览器放不了。
+// 预览图只是 200px 上下的方形小图（多数还是循环 GIF），拿它当壁纸就是「被裁切 + 循环同一个动作」，
+// 所以直接跳过，不进轮播。
 const sceneItem = chooseMedia(
   ['scene.pkg', 'preview.jpg', 'project.json'],
   { title: 'White China Dress Girl', type: 'scene', file: 'scene.json', preview: 'preview.jpg' },
 );
-check('scene 条目退回预览图', sceneItem && sceneItem.name === 'preview.jpg' && sceneItem.kind === 'image');
-check('scene 条目标题保留', sceneItem && sceneItem.title === 'White China Dress Girl');
+check('scene 条目直接跳过（不拿预览图凑数）', sceneItem === null);
+const scenePkg = chooseMedia(
+  ['scene.pkg', 'preview.gif', 'project.json'],
+  { title: 'scene.pkg 版', type: 'Scene', file: 'scene.pkg', preview: 'preview.gif' },
+);
+check('scene.pkg 主文件同样跳过（type 大小写不敏感）', scenePkg === null);
+
+// web 条目：主文件是本地 HTML，交给 iframe 播放
+const webItem = chooseMedia(
+  ['index.html', 'main.js', 'preview.gif', 'project.json'],
+  { title: 'Nikke Maiden', type: 'Web', file: 'index.html', preview: 'preview.gif' },
+);
+check('web 条目取 HTML 入口', webItem && webItem.name === 'index.html' && webItem.kind === 'web');
+check('web 条目带上标题', webItem && webItem.title === 'Nikke Maiden');
 
 // image 条目
 const imageItem = chooseMedia(
@@ -42,9 +56,16 @@ const imageItem = chooseMedia(
 );
 check('image 条目取主文件', imageItem && imageItem.name === 'wallpaper.png' && imageItem.kind === 'image');
 
-// project.json 存在但主文件与预览都不可用 → 该条目放弃（不能拿 json 当壁纸）
-const broken = chooseMedia(['project.json', 'readme.txt'], { title: '坏的', type: 'web', file: 'index.html', preview: 'nope.txt' });
+// 主文件不可播放（既不是媒体也不是 HTML）→ 跳过，不能拿 json 当壁纸
+const broken = chooseMedia(['project.json', 'readme.txt'], { title: '坏的', type: 'web', file: 'scene.json', preview: 'nope.txt' });
 check('不可播放的条目返回 null', broken === null);
+
+// 没有 file 字段的老条目：仍然退回预览图（保持旧行为）
+const legacy = chooseMedia(
+  ['preview.jpg', 'project.json'],
+  { title: '老条目', preview: 'preview.jpg' },
+);
+check('没有 file 字段的老条目退回预览图', legacy && legacy.name === 'preview.jpg' && legacy.kind === 'image');
 
 // ---------- 3. 普通目录（没有 project.json）----------
 const plainVideo = chooseMedia(['clip.mp4', 'a.jpg'], null);
@@ -79,6 +100,9 @@ check('timer 模式下图片按间隔换', switchDelayMs('image', { switchMode: 
 check('间隔小于 5 秒时夹到 5 秒', switchDelayMs('image', { switchMode: 'timer', intervalSec: 1 }) === 5000);
 check('间隔非法时用默认 30 秒', switchDelayMs('image', { switchMode: 'timer', intervalSec: 'abc' }) === 30000);
 check('未指定切换方式时按视频播完处理', switchDelayMs('video', { intervalSec: 10 }) === 30 * 60 * 1000);
+// web 壁纸没有「播完」事件：按视频的方式处理（长兜底），否则交互式壁纸每 30 秒就被切走
+check('video-end 模式下 web 壁纸用长兜底', switchDelayMs('web', { switchMode: 'video-end', intervalSec: 10 }) === 30 * 60 * 1000);
+check('timer 模式下 web 壁纸按间隔换', switchDelayMs('web', { switchMode: 'timer', intervalSec: 10 }) === 10000);
 
 console.log(`\n结果: ${fail ? fail + ' 项失败' : '全部通过'}`);
 process.exit(fail ? 1 : 0);

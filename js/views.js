@@ -1283,7 +1283,7 @@ function renderSettings() {
       </div>
       <div class="set-row" style="flex-wrap:wrap">
         <span class="icon-btn" style="cursor:default">${icon('folder')}</span>
-        <div class="lab"><b id="wpName">${esc(wp.dirName || '未选择壁纸文件夹')}</b><span id="wpStats">${wp.count ? `已载入 ${wp.count} 张壁纸` : '尚未选择壁纸文件夹'}${wp.needPerm ? ' · 需要重新授权' : ''}</span></div>
+        <div class="lab"><b id="wpName">${esc(wp.dirName || '未选择壁纸文件夹')}</b><span id="wpStats">${wp.count ? `已载入 ${wp.count} 张壁纸` : '尚未选择壁纸文件夹'}${wp.skipped ? ` · 已跳过 ${wp.skipped} 个场景类壁纸（浏览器无法渲染）` : ''}${wp.needPerm ? ' · 需要重新授权' : ''}</span></div>
         <div style="display:flex;gap:8px">
           ${wp.needPerm ? `<button class="btn small" id="btnAuthWp">重新授权</button>` : ''}
           <button class="btn small" id="btnPickWp">${icon('folder')}${wp.hasDir ? '更换' : '选择文件夹'}</button>

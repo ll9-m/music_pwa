@@ -217,6 +217,15 @@ body.wp-on #wallpaperLayer { display: block; }
 #wallpaperLayer .wp-slide.fit-contain .wp-media {
   inset: 0; width: 100%; height: 100%; object-fit: contain;
 }
+/* web 壁纸（iframe）：铺满整屏。网页壁纸自己负责排版，没有「原始像素」可言，
+   所以三种填充方式对它一律无效 —— 选择器要比 fit-* 规则更具体才压得住。 */
+#wallpaperLayer .wp-slide.fit-blur iframe.wp-media,
+#wallpaperLayer .wp-slide.fit-contain iframe.wp-media,
+#wallpaperLayer .wp-slide.fit-cover iframe.wp-media {
+  inset: 0; left: 0; top: 0; width: 100%; height: 100%;
+  max-width: none; max-height: none; transform: none;
+  border: 0; object-fit: normal; background: #000;
+}
 /* 模糊底：把同一张壁纸放大 + 模糊后铺满，填掉留边又不抢主体 */
 #wallpaperLayer .wp-back {
   position: absolute; inset: 0;

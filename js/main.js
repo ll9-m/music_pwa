@@ -207,7 +207,7 @@ async function bindDebug() {
       views.render();
       return { tracks: (await db.getAllTracks()).length };
     },
-    scanner, player, views, eq, np, db, ambient,
+    scanner, player, views, eq, np, db, ambient, wallpaper, tint,
   };
   const [artMod, metaMod] = await Promise.all([import('./art.js'), import('./metadata.js')]);
   window.__musicDebug.art = artMod;

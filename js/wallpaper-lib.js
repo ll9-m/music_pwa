@@ -20,13 +20,18 @@ export function mediaKind(name) {
   return null;
 }
 
+const HTML_RE = /\.html?$/i;
+
 /**
  * 从一个壁纸条目目录里挑出「该显示的那一个」。
  *
  * 兼容 Steam 壁纸引擎的目录结构：每个壁纸一个子目录，里面有 project.json，
  * 其中 type 决定主文件是什么：
  *   - video / image → 直接用 file 字段指向的媒体文件；
- *   - scene / web  → 主文件是 scene.pkg / scene.json，浏览器放不了，退回 preview 预览图；
+ *   - web           → file 是本地 HTML（自带 JS/贴图），用 iframe 播放；
+ *   - scene         → scene.pkg / scene.json 是壁纸引擎私有格式，浏览器渲染不了。
+ * 场景类以前会退回 preview 预览图，但预览图只是 200px 上下的方形小图（多数还是循环 GIF），
+ * 拿它当壁纸就是「画面被裁切 + 循环播放同一个动作」，所以直接跳过。
  * 没有 project.json 的普通目录 → 目录里的媒体文件各自成项（这里只挑一个代表，见 pickAll）。
  *
  * @param {string[]} names 目录内文件名
@@ -36,9 +41,13 @@ export function mediaKind(name) {
 export function chooseMedia(names, project) {
   const list = Array.isArray(names) ? names : [];
   const title = (project && project.title) || '';
-  if (project && project.file && mediaKind(project.file)) {
-    return { name: project.file, kind: mediaKind(project.file), title };
+  const file = project && project.file;
+  if (file) {
+    if (HTML_RE.test(file)) return { name: file, kind: 'web', title };
+    const kind = mediaKind(file);
+    return kind ? { name: file, kind, title } : null;   // scene.json / scene.pkg → 跳过
   }
+  // 没有 file 字段的老条目：退回预览图
   if (project && project.preview && mediaKind(project.preview)) {
     return { name: project.preview, kind: mediaKind(project.preview), title };
   }
@@ -72,10 +81,10 @@ export function sortItems(items) {
  * 两种切换方式：
  *   - 'video-end'：视频播完才换（靠 ended 事件推进），这里的时长只是防卡死的兜底；
  *   - 'timer'     ：所有壁纸都按固定间隔换，视频到点直接切（会截断）。
- * 图片在两种方式下都按间隔换。
+ * 图片在两种方式下都按间隔换。web 壁纸没有「播完」这回事，按视频的方式处理（长兜底）。
  */
 export function switchDelayMs(kind, { switchMode = 'video-end', intervalSec = 30 } = {}) {
   const sec = Math.max(5, Number(intervalSec) || 30);
-  if (kind === 'video' && switchMode !== 'timer') return 30 * 60 * 1000;  // 等播完，30 分钟兜底
+  if ((kind === 'video' || kind === 'web') && switchMode !== 'timer') return 30 * 60 * 1000;  // 等播完，30 分钟兜底
   return sec * 1000;
 }

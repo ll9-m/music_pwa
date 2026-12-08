@@ -24,7 +24,7 @@ const MAX_DEPTH = 2;     // 壁纸引擎是「根目录/条目目录」两层，
 export const state = {
   dir: null,          // FileSystemDirectoryHandle
   dirName: '',
-  items: [],          // { title, kind, url }
+  items: [],          // { title, kind, url } 或 web 条目 { title, kind:'web', rel, entry }
   index: 0,
   timer: 0,
   layer: null,        // #wallpaperLayer
@@ -33,6 +33,7 @@ export const state = {
   token: 0,           // 切换凭据：迟到的回调据此自我作废
   pending: null,      // 已记住但需要重新授权的句柄
   scanning: false,
+  skipped: 0,         // 扫到但放不了、已跳过的条目数（场景类壁纸等）
   error: '',
 };
 
@@ -42,6 +43,21 @@ async function listDir(dir) {
   const out = [];
   for await (const entry of dir.values()) out.push(entry);
   return out;
+}
+
+// web 壁纸要靠 Service Worker 把本地文件按 URL 喂给 iframe：没有安全上下文 / SW 就放不了
+function webSupported() {
+  return typeof window !== 'undefined' && window.isSecureContext && 'serviceWorker' in navigator;
+}
+
+async function swControlling() {
+  if (!webSupported()) return false;
+  if (navigator.serviceWorker.controller) return true;
+  try { await navigator.serviceWorker.ready; } catch { return false; }
+  for (let i = 0; i < 20 && !navigator.serviceWorker.controller; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return !!navigator.serviceWorker.controller;
 }
 
 async function addItem(files, fh, kind, title) {
@@ -54,7 +70,8 @@ async function addItem(files, fh, kind, title) {
 
 async function scanDir(dir) {
   state.items = [];
-  const walk = async (d, depth) => {
+  state.skipped = 0;
+  const walk = async (d, depth, rel) => {
     if (depth > MAX_DEPTH || state.items.length >= MAX_ITEMS) return;
     let entries;
     try { entries = await listDir(d); } catch { return; }
@@ -68,10 +85,18 @@ async function scanDir(dir) {
     }
     if (project) {
       const chosen = chooseMedia(files.map((e) => e.name), project);
-      if (chosen) {
-        const fh = files.find((e) => e.name === chosen.name);
-        if (fh) await addItem(files, fh, chosen.kind, chosen.title);
+      if (!chosen) { state.skipped++; return; }   // 场景类等放不了的条目：跳过，不拿预览图凑数
+      if (chosen.kind === 'web') {
+        if (webSupported() && files.some((e) => e.name === chosen.name)) {
+          state.items.push({ title: chosen.title || rel || '网页壁纸', kind: 'web', rel, entry: chosen.name });
+        } else {
+          state.skipped++;
+        }
+        return;
       }
+      const fh = files.find((e) => e.name === chosen.name);
+      if (fh) await addItem(files, fh, chosen.kind, chosen.title);
+      else state.skipped++;
       return;   // 条目目录不再往里挖（否则预览图和主文件会被当成两张）
     }
 
@@ -83,10 +108,10 @@ async function scanDir(dir) {
       if (state.items.length >= MAX_ITEMS) return;
     }
     for (const e of entries) {
-      if (e.kind === 'directory') await walk(e, depth + 1);
+      if (e.kind === 'directory') await walk(e, depth + 1, rel ? `${rel}/${e.name}` : e.name);
     }
   };
-  await walk(dir, 0);
+  await walk(dir, 0, '');
   state.items = sortItems(state.items);
   return state.items.length;
 }
@@ -146,6 +171,12 @@ function posterOf(v) {
   });
 }
 
+/** web 壁纸的入口 URL：交给 Service Worker 按路径回读本地文件 */
+function wpUrl(item) {
+  const parts = [item.rel, item.entry].filter(Boolean).map(encodeURIComponent);
+  return new URL('__wp/' + parts.join('/'), document.baseURI).href;
+}
+
 function showItem(i) {
   const item = state.items[i];
   if (!item) return;
@@ -166,7 +197,7 @@ function showItem(i) {
 
   const back = document.createElement('div');
   back.className = 'wp-back';
-  const media = document.createElement(item.kind === 'video' ? 'video' : 'img');
+  const media = document.createElement(item.kind === 'video' ? 'video' : item.kind === 'web' ? 'iframe' : 'img');
   media.className = 'wp-media';
   const fit = fitClass();
   // 留边要不要用同源模糊副本填：只有「不放大」模式要（完整显示留纯色边，铺满裁切没有边）
@@ -180,6 +211,24 @@ function showItem(i) {
     cur.classList.remove('on');
     state.front = nextIdx;   // 直接记成「当前可见的那张」，不做翻转推算
   };
+  if (item.kind === 'web') {
+    const f = media;
+    // 不能用 sandbox：沙箱 iframe 是不透明源，Service Worker 不把它当受控客户端，
+    // 它的子资源请求会绕过 SW 直接打到网络上（本地文件路径必然 404）。
+    // 隔离改由 SW 响应里的 CSP 承担：只允许同源与 blob:/data:，壁纸无法外发任何数据。
+    f.allow = 'autoplay';
+    f.title = item.title || '';
+    f.addEventListener('load', fadeIn, { once: true });
+    next.append(back, f);
+    // SW 还没接管时这个 URL 会 404：等它接管再设 src，等不到就跳过这一张
+    swControlling().then((ok) => {
+      if (token !== state.token) return;
+      if (ok) f.src = wpUrl(item);
+      else nextItem();
+    });
+    setTimeout(fadeIn, 4000);   // 加载失败也要能切走
+    return;
+  }
   if (item.kind === 'video') {
     const v = media;
     v.muted = true;
@@ -233,6 +282,8 @@ function hideLayer() {
   for (const s of state.slides) {
     s.classList.remove('on');
     for (const v of s.querySelectorAll('video')) { try { v.pause(); } catch { /* 忽略 */ } }
+    // iframe 里的脚本还在跑：先置空 src 再移除，避免它继续放音频 / 占用 GPU
+    for (const f of s.querySelectorAll('iframe')) { try { f.src = 'about:blank'; } catch { /* 忽略 */ } }
     s.replaceChildren();
   }
 }
@@ -269,7 +320,8 @@ export function applyPrefs() {
 
 /* ---------------- 目录句柄 ---------------- */
 
-async function loadFrom(dir) {
+/** 载入一个壁纸目录（也供自动化验证直接调用） */
+export async function loadFrom(dir) {
   state.scanning = true;
   state.dir = dir;
   state.dirName = dir.name || '';
@@ -341,6 +393,7 @@ export async function clear() {
   try { await db.deleteHandle(HANDLE_KEY); } catch { /* 忽略 */ }
   for (const it of state.items) { try { URL.revokeObjectURL(it.url); } catch { /* 忽略 */ } }
   state.items = [];
+  state.skipped = 0;
   state.dir = null;
   state.dirName = '';
   state.index = 0;
@@ -361,6 +414,7 @@ export function snapshot() {
   return {
     dirName: state.dirName,
     count: state.items.length,
+    skipped: state.skipped,
     scanning: state.scanning,
     needPerm: !!state.pending,
     on: !!prefs().wallpaperOn,

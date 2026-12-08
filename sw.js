@@ -1,11 +1,12 @@
 // Service Worker：预缓存应用外壳，离线可用（音乐文件本身通过 File System Access 读取，不走网络）
 // 缓存版本号：改动任何被缓存的资源后必须 +1，否则用户会继续用旧缓存
 // 版本历史（只留最近几条，完整记录见 git log）：
+//   v30 壁纸：跳过场景类壁纸，web 类（本地 HTML）由 SW 按路径回读本地文件
 //   v29 封面氛围染色：播放时用封面主色给界面与海面配色染色
 //   v28 壁纸播放：切换方式（播完/定时）与填充方式（不放大/完整/铺满）
 //   v27 壁纸背景：液态玻璃主题可改用本地壁纸文件夹的图片/视频当背景
 //   v26 质量整改：元数据解析修正、扫描授权超时、状态一致性、渲染性能与代码精简
-const CACHE = 'local-music-pwa-v29';
+const CACHE = 'local-music-pwa-v30';
 const PREFIX = 'local-music-pwa-';   // 只清理本应用的缓存：同域可能还有别的站点
 const ASSETS = [
   './',
@@ -69,9 +70,98 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+/* ---------------- web 壁纸资源路由 ----------------
+   壁纸引擎的 web 类壁纸是一个自带 JS/贴图的本地 HTML 目录。iframe 需要一个真实 URL 才能
+   正确解析相对路径，所以这里把 `__wp/<相对路径>` 映射回壁纸目录句柄里的文件。
+   文件只在本机读取，不进应用缓存；句柄存在与音乐共用的 handles 表里（key=wallpaperDir）。 */
+const WP_PREFIX = new URL('__wp/', self.registration.scope).pathname;
+const WP_DB = 'local-music-pwa';
+const WP_HANDLE_KEY = 'wallpaperDir';
+// 壁纸是第三方 JS，跑在本应用同源的 iframe 里：能读到本应用的本地存储，
+// 所以用 CSP 掐掉它的外发通道——只允许同源与 blob:/data:，它没法把数据传出去。
+const WP_CSP = "default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; "
+  + "style-src 'self' 'unsafe-inline' blob: data:; img-src 'self' blob: data:; media-src 'self' blob: data:; "
+  + "font-src 'self' blob: data:; connect-src 'self' blob: data:; frame-src 'self' blob: data:;";
+const WP_MIME = {
+  html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8',
+  js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+  avif: 'image/avif', bmp: 'image/bmp', svg: 'image/svg+xml',
+  mp4: 'video/mp4', webm: 'video/webm', m4v: 'video/mp4', mov: 'video/quicktime', ogv: 'video/ogg',
+  mp3: 'audio/mpeg', ogg: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac',
+  woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf',
+  txt: 'text/plain; charset=utf-8',
+};
+
+function wpRoot() {
+  return new Promise((resolve) => {
+    let req;
+    try { req = indexedDB.open(WP_DB); } catch { resolve(null); return; }
+    req.onerror = () => resolve(null);
+    req.onblocked = () => resolve(null);
+    req.onsuccess = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('handles')) { db.close(); resolve(null); return; }
+      let q;
+      try {
+        q = db.transaction('handles', 'readonly').objectStore('handles').get(WP_HANDLE_KEY);
+      } catch { db.close(); resolve(null); return; }
+      q.onsuccess = () => { const rec = q.result; db.close(); resolve((rec && rec.handle) || null); };
+      q.onerror = () => { db.close(); resolve(null); };
+    };
+  });
+}
+
+async function wpFile(root, rel) {
+  const parts = rel.split('/').filter(Boolean);
+  // 路径来自 URL：必须挡住 . 与 ..，否则能读到壁纸目录之外
+  if (!parts.length || parts.some((p) => p === '.' || p === '..')) return null;
+  let dir = root;
+  for (let i = 0; i < parts.length - 1; i++) dir = await dir.getDirectoryHandle(parts[i]);
+  return (await dir.getFileHandle(parts[parts.length - 1])).getFile();
+}
+
+async function wpServe(request, url) {
+  let rel;
+  try { rel = decodeURIComponent(url.pathname.slice(WP_PREFIX.length)); }
+  catch { return new Response('bad path', { status: 400 }); }
+  try {
+    const root = await wpRoot();
+    if (!root) return new Response('未选择壁纸文件夹', { status: 404 });
+    const file = await wpFile(root, rel);
+    if (!file) return new Response('not found', { status: 404 });
+    const ext = (rel.split('.').pop() || '').toLowerCase();
+    const headers = {
+      'Content-Type': WP_MIME[ext] || 'application/octet-stream',
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-store',
+      'Content-Security-Policy': WP_CSP,
+    };
+    const range = /bytes=(\d*)-(\d*)/.exec(request.headers.get('range') || '');
+    if (range) {
+      const start = range[1] ? Number(range[1]) : 0;
+      const end = range[2] ? Math.min(Number(range[2]), file.size - 1) : file.size - 1;
+      if (start <= end && start < file.size) {
+        headers['Content-Range'] = `bytes ${start}-${end}/${file.size}`;
+        headers['Content-Length'] = String(end - start + 1);
+        return new Response(file.slice(start, end + 1), { status: 206, headers });
+      }
+    }
+    headers['Content-Length'] = String(file.size);
+    return new Response(file, { status: 200, headers });
+  } catch (e) {
+    return new Response('wallpaper error: ' + ((e && e.message) || e), { status: 404 });
+  }
+}
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || !req.url.startsWith(self.location.origin)) return;
+  // web 壁纸：走本地文件，不进应用缓存
+  if (new URL(req.url).pathname.startsWith(WP_PREFIX)) {
+    e.respondWith(wpServe(req, new URL(req.url)));
+    return;
+  }
   // 导航请求：网络优先，失败回退缓存（保证更新及时 + 离线可用）
   if (req.mode === 'navigate') {
     e.respondWith(
