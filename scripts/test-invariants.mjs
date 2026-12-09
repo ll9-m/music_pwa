@@ -253,6 +253,24 @@ const CHECKS = [
       && fn(s, 'restoreSavedRoot').includes('isMusicKey(rec && rec.key)')
       && fn(s, 'authorizeSavedHandle').includes('isMusicKey(rec.key)'),
   },
+  {
+    id: 'M1', file: 'sw.js', desc: '动效模块的样式与脚本都进入预缓存清单（离线也要有动效）',
+    test: (s) => /'\.\/css\/motion\.css'/.test(s) && /'\.\/js\/motion\.js'/.test(s)
+      && /css\/motion\.css/.test(read('index.html')),
+  },
+  {
+    id: 'M2', file: 'js/main.js', desc: 'motion.init() 在启动流程里被调用（否则 html.motion-on 永远加不上）',
+    test: (s) => /import \* as motion from '\.\/motion\.js'/.test(s) && /motion\.init\(\)/.test(s),
+  },
+  {
+    // 规则若不挂在 html.motion-on 下，脚本没跑时入场动画的 from 状态会把内容藏起来
+    id: 'M3', file: 'css/motion.css', desc: '所有动效规则都挂在 html.motion-on 下，且不给 #view 本身加 transform',
+    test: (s) => {
+      const rules = s.split('\n').filter((l) => /^\s*(html|#|\.|@keyframes)/.test(l) && !/^\s*\/\*/.test(l));
+      const bare = rules.filter((l) => !/html\.motion-on|@keyframes|^\s*\}/.test(l) && /\{/.test(l));
+      return bare.length === 0 && !/#view[^{]*\{[^}]*transform/.test(s);
+    },
+  },
 ];
 
 // 尚未修复的编号：只提示、不失败（修复落地后移入 ENFORCED）
@@ -265,7 +283,7 @@ const ENFORCED = new Set([
   'K3', 'CACHE',
   'WP1', 'WP2', 'WP3', 'WP4', 'WP5', 'WP6', 'WP7',
   'T1', 'T2', 'T3', 'T4',
-  'SC1',
+  'SC1', 'M1', 'M2', 'M3',
 ]);
 
 let pass = 0, fail = 0, pending = 0;

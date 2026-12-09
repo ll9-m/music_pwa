@@ -10,6 +10,7 @@ import { toast, closeMenu } from './ui.js';
 import * as ambient from './ambient.js';
 import * as wallpaper from './wallpaper.js';
 import * as tint from './tint.js';
+import * as motion from './motion.js';
 
 // preload='metadata'：只取时长/标签，不把整首歌缓冲进内存
 const audio = new Audio();
@@ -24,6 +25,7 @@ function defer(fn, ms = 120) { return setTimeout(fn, ms); }
 async function boot() {
   loadPrefs();
   applyTheme(prefs().theme);
+  motion.init();
   ambient.syncTheme();
   // 恢复上次的壁纸目录（已授权就直接载入；未授权则等设置页里手动点「重新授权」）
   wallpaper.restore();

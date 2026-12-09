@@ -12,6 +12,7 @@ import { dirOf } from './util.js';
 import * as ambient from './ambient.js';
 import * as wallpaper from './wallpaper.js';
 import * as tint from './tint.js';
+import * as motion from './motion.js';
 
 export const APP_VERSION = '1.1.0';
 
@@ -314,7 +315,8 @@ function renderContent() {
   // 文件夹详情只有 path 没有 key，必须一起算进签名，否则不同文件夹共用同一个签名，
   // 多选状态会跨文件夹泄漏（在 A 勾选的曲目到 B 里仍可播放）
   const navSig = `${nav.tab}|${nav.detail ? `${nav.detail.type}:${nav.detail.key ?? nav.detail.path ?? ''}` : ''}`;
-  if (navSig !== lastNavSig) {
+  const navChanged = navSig !== lastNavSig;
+  if (navChanged) {
     selMode = false;
     selSet.clear();
     document.body.classList.remove('selecting');
@@ -326,6 +328,12 @@ function renderContent() {
   // 多选模式下重渲染（搜索过滤、批量删除后）要同步底部操作条。
   // 必须放在详情分支之前：详情页分支会 return，漏掉就停在旧计数
   if (selMode) updateSelBar();
+  renderBody();
+  // 只有导航位置变了才播转场：搜索、多选、重新扫描触发的重渲染不该再动一次
+  motion.viewEnter(rootEl, navChanged);
+}
+
+function renderBody() {
   if (nav.detail) {
     if (nav.detail.type === 'album') return renderAlbumDetail();
     if (nav.detail.type === 'artist') return renderArtistDetail();
@@ -470,6 +478,7 @@ function makeChunkList(container, renderRow, size = 60) {
     const f = document.createDocumentFragment();
     for (; n < end; n++) f.appendChild(renderRow(items[n], n));
     container.insertBefore(f, sentinel);
+    motion.staggerRows(container);
   }
   container.appendChild(sentinel);
   io.observe(sentinel);

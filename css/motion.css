@@ -1,0 +1,71 @@
+/* ================= 动效：视图转场 / 列表入场 / 卡片悬停 =================
+   全部挂在 html.motion-on 下（由 js/motion.js 添加）：
+   脚本没跑起来、或用户开了「减少动态效果」时，这里没有任何规则会生效。
+
+   两条硬约束：
+   1. 不要给 #view 本身加 transform —— 那会让它变成 position:fixed 子元素的包含块，
+      弹窗 / 菜单 / 多选条会被定位到内容区而不是视口。转场只动它的直接子元素。
+   2. 入场动画一律用 from→to + backwards：动画不跑时元素就是自然状态，不会被藏起来。 */
+
+/* ---------------- 视图转场 ---------------- */
+html.motion-on #view.mv-in > * {
+  animation: mvViewIn .26s cubic-bezier(.2, .8, .2, 1) both;
+}
+html.motion-on #view.mv-in > *:nth-child(2) { animation-delay: 40ms; }
+html.motion-on #view.mv-in > *:nth-child(3) { animation-delay: 80ms; }
+
+@keyframes mvViewIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------------- 列表行错峰入场 ----------------
+   --i 由 motion.js 逐行写入（封顶 14），所以前十几行依次滑入，之后的一起出现。 */
+html.motion-on #view.mv-in .trow,
+html.motion-on #view.mv-in .arow,
+html.motion-on #view.mv-in .acard,
+html.motion-on #view.mv-in .plcard {
+  animation: mvRowIn .34s cubic-bezier(.2, .8, .2, 1) both;
+  animation-delay: calc(var(--i, 0) * 18ms);
+}
+
+@keyframes mvRowIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------------- 卡片悬停：抬起 + 扫光 ----------------
+   扫光用伪元素自己裁剪（border-radius: inherit），不给卡片加 overflow: hidden，
+   免得卡片里的下拉菜单被裁掉。 */
+html.motion-on .acard,
+html.motion-on .plcard {
+  position: relative;
+  transition: transform .22s cubic-bezier(.2, .8, .2, 1), box-shadow .22s ease, background .15s;
+}
+html.motion-on .acard:hover,
+html.motion-on .plcard:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow);
+}
+
+html.motion-on .acard::after,
+html.motion-on .plcard::after {
+  content: "";
+  position: absolute; inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 42%, rgba(255, 255, 255, .24) 50%, transparent 58%);
+  background-size: 260% 100%;
+  background-position: 220% 0;
+  opacity: 0;
+}
+html.motion-on .acard:hover::after,
+html.motion-on .plcard:hover::after {
+  opacity: 1;
+  animation: mvSheen .75s ease;
+}
+
+@keyframes mvSheen {
+  from { background-position: 220% 0; }
+  to { background-position: -60% 0; }
+}
