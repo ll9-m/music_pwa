@@ -10,7 +10,7 @@ import { dirOf } from './util.js';
 import * as motion from './motion.js';
 import { renderSettings as renderSettingsPage } from './views-settings.js';
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.2.1';
 
 let tracks = [];
 const byRel = new Map();

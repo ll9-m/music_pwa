@@ -180,7 +180,7 @@ export function renderSettings(ctx) {
     <h2>关于</h2>
     <div class="card set-group">
       <div class="set-row"><div class="lab"><b>本地音乐播放器</b><span>版本 ${appVersion} · 纯离线 PWA · 所有数据仅存本机</span></div></div>
-      <div class="set-row"><div class="lab"><span>功能：多文件夹媒体库 / 文件夹视图 / 播放列表与多选 / 统计与听歌成就 / 5 段均衡器与频谱 / 歌词（LRC · KRC）/ 队列自动接歌 / 备份导出导入 / 系统级打开音频文件。</span></div></div>
+      <div class="set-row"><div class="lab"><span>功能：多文件夹媒体库 / 文件夹视图 / 播放列表与多选 / 统计与听歌成就 / 5 段均衡器与频谱 / 歌词（LRC · KRC）/ 队列自动接歌 / 封面主色染色 / 视图动效 / 播放条频谱 / 本地壁纸与网页壁纸 / 备份导出导入 / 系统级打开音频文件。</span></div></div>
       <div class="set-row"><div class="lab"><span>所有音乐、封面、播放列表都保存在你的浏览器本地，<b>不发起任何网络请求</b>（除加载本应用自身页面外）。支持的格式：MP3 / FLAC / M4A / AAC / OGG / Opus / WAV / WebM。</span></div></div>
     </div>
   `;
