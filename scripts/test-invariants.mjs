@@ -55,7 +55,7 @@ const CHECKS = [
     test: (s) => /local-music-pwa-/.test(s) && !/keys\.filter\(\(k\) => k !== CACHE\)/.test(s),
   },
   {
-    id: 'D8', file: 'js/views.js', desc: '导入备份对同名播放列表取并集，不再覆盖本地条目',
+    id: 'D8', file: 'js/views-settings.js', desc: '导入备份对同名播放列表取并集，不再覆盖本地条目',
     test: (s) => /local\?\.rels/.test(s) && /const add = /.test(s),
   },
   {
@@ -91,7 +91,7 @@ const CHECKS = [
     test: (s) => /onControl/.test(s),
   },
   {
-    id: 'D17', file: 'js/views.js', desc: 'EQ 滑块调用 paintRange（填充进度可见）',
+    id: 'D17', file: 'js/views-settings.js', desc: 'EQ 滑块调用 paintRange（填充进度可见）',
     test: (s) => /paintRange\(inp\)/.test(s),
   },
   {
@@ -207,11 +207,11 @@ const CHECKS = [
     test: (s) => /ambient\.setEnabled\(false\)/.test(s) && /ambient\.syncTheme\(\)/.test(s),
   },
   {
-    id: 'WP3', file: 'js/views.js', desc: '设置页提供壁纸背景开关与目录选择入口',
+    id: 'WP3', file: 'js/views-settings.js', desc: '设置页提供壁纸背景开关与目录选择入口',
     test: (s) => /id="swWallpaper"/.test(s) && /id="btnPickWp"/.test(s) && /wallpaper\.applyPrefs\(\)/.test(s),
   },
   {
-    id: 'WP4', file: 'js/views.js', desc: '设置页提供切换方式（播完/定时）与填充方式（不放大/完整/铺满）',
+    id: 'WP4', file: 'js/views-settings.js', desc: '设置页提供切换方式（播完/定时）与填充方式（不放大/完整/铺满）',
     test: (s) => /id="wpSwitch"/.test(s) && /id="wpFit"/.test(s) && /video-end/.test(s) && /wallpaperFit/.test(s),
   },
   {
@@ -238,7 +238,7 @@ const CHECKS = [
     test: (s) => /import \* as tint from '\.\/tint\.js'/.test(s) && /tint\.init\(\)/.test(s),
   },
   {
-    id: 'T3', file: 'js/views.js', desc: '设置页提供封面氛围染色开关',
+    id: 'T3', file: 'js/views-settings.js', desc: '设置页提供封面氛围染色开关',
     test: (s) => /id="swTint"/.test(s) && /setPref\('tintOn'/.test(s) && /tint\.refresh\(\)/.test(s),
   },
   {
@@ -281,9 +281,9 @@ const CHECKS = [
     test: (s) => /import \* as pbSpectrum from '\.\/pb-spectrum\.js'/.test(s) && /pbSpectrum\.init\(\)/.test(s),
   },
   {
-    id: 'B3', file: 'js/views.js', desc: '设置页提供播放条频谱开关，且版本文案已更新',
+    id: 'B3', file: 'js/views-settings.js', desc: '设置页提供播放条频谱开关，且版本文案已更新',
     test: (s) => /id="swBarSpec"/.test(s) && /setPref\('barSpectrumOn'/.test(s) && /pbSpectrum\.sync\(\)/.test(s)
-      && /APP_VERSION = '1\.2\.0'/.test(s),
+      && /APP_VERSION = '1\.2\.0'/.test(read('js/views.js')),
   },
 ];
 
