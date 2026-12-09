@@ -1,8 +1,28 @@
-// 分块列表：长列表只渲染看得见的那一段，滚到哨兵再补下一批
+// 列表层：分块渲染、封面懒加载、曲目行与行事件、多选、曲目菜单
 //
-// 独立成模块的原因：歌曲 / 专辑 / 歌手 / 文件夹 / 播放列表 / 统计 六个页面都用它，
-// 句柄的生命周期（切换视图时要全部销毁）也在这里统一管，调用方不用各自维护数组。
+// 独立成模块的原因：这些是「一行曲目怎么画、点了会怎样」的全部逻辑，
+// 六个页面都靠它。它自己持有列表上下文与多选状态（各页面只写 listContext，
+// 通过 setListContext 传进来），不反向 import views.js。
+import * as player from './player.js';
+import * as art from './art.js';
+import * as db from './db.js';
+import { icon, esc, fmtTime, toast, showMenu, promptDialog, gradFor } from './ui.js';
+import { byRel, playlists, nav } from './views-state.js';
+import { restoreSearchFocus } from './views-query.js';
 import * as motion from './motion.js';
+
+// 由 views.js 注入：这些动作属于外壳（重渲染、整页渲染、重读播放列表）
+let renderContent = () => {};
+let render = () => {};
+let loadPlaylists = async () => {};
+
+export function initList(hooks) {
+  renderContent = hooks.renderContent;
+  render = hooks.render;
+  loadPlaylists = hooks.loadPlaylists;
+}
+
+/* ---------------- 分块列表 ---------------- */
 
 const handles = [];
 
@@ -43,4 +63,373 @@ export function makeChunkList(container, renderRow, size = 60) {
 export function destroyChunkLists() {
   for (const h of handles) h.destroy();
   handles.length = 0;
+}
+
+/* ---------------- 封面懒加载 ---------------- */
+
+const artIO = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    artIO.unobserve(e.target);
+    loadArtInto(e.target);
+  }
+}, { rootMargin: '260px' });
+// 正被观察的占位节点：IO 对 target 持强引用，节点从 DOM 移除后必须显式
+// unobserve，否则每次重渲染泄漏一批游离节点
+const observedPh = new Set();
+
+async function loadArtInto(node) {
+  observedPh.delete(node);
+  const { key, rel, size } = node.dataset;
+  const r = await art.getArt(key, rel);
+  if (!r) return; // 无封面，保留渐变占位
+  const img = document.createElement('img');
+  img.className = node.className.replace('ph', '').trim() || 'thumb';
+  if (size === 'detail') img.classList.add('art');
+  img.src = r.url;
+  img.alt = '';
+  img.loading = 'lazy';
+  node.replaceWith(img);
+}
+
+/** 重渲染前释放上一视图仍被 IO 观察的占位节点 */
+export function releaseArtPlaceholders() {
+  for (const n of observedPh) artIO.unobserve(n);
+  observedPh.clear();
+}
+
+// 兜底：IO 在部分环境（后台标签）不触发，直接按几何位置扫描可见占位
+export function loadVisibleArt() {
+  for (const n of [...observedPh]) {
+    const r = n.getBoundingClientRect();
+    if (r.width && r.top < innerHeight + 260 && r.bottom > -260) {
+      artIO.unobserve(n);
+      loadArtInto(n);
+    }
+  }
+}
+
+export function phNode(key, rel, cls, iconName = 'note', size) {
+  const d = document.createElement('div');
+  d.className = cls + ' ph';
+  d.style.background = gradFor(key || rel || '?');
+  d.dataset.key = key || '';
+  d.dataset.rel = rel || '';
+  if (size) d.dataset.size = size;
+  d.innerHTML = icon(iconName);
+  artIO.observe(d);
+  observedPh.add(d);
+  return d;
+}
+
+/* ---------------- 列表上下文与多选状态 ---------------- */
+
+// 当前视图的完整曲目顺序（分块渲染后 DOM 里只有一部分，队列必须用这个，而不是读 DOM）
+let listContext = [];
+let selMode = false;
+const selSet = new Set();   // 已选 rel
+let selCtx = {};            // 当前列表上下文（播放列表详情里有 playlistId）
+
+export function setListContext(rels) { listContext = rels; }
+export function getListContext() { return listContext; }
+
+/* ---------------- 曲目行 ---------------- */
+
+export function renderTrackRow(t, i) {
+  const row = document.createElement('div');
+  row.className = 'trow';
+  row.dataset.rel = t.rel;
+  const dur = t.duration ? fmtTime(t.duration) : '--:--';
+  row.innerHTML = `
+    <div class="t-idx"><span>${i + 1}</span></div>
+    <div class="t-main">
+      <div class="t-title" title="${esc(t.title)}">${esc(t.title)}</div>
+      <div class="t-sub" title="${esc(t.artist)}">${esc(t.artist)}</div>
+    </div>
+    <div class="t-album" title="${esc(t.album)}">${esc(t.album)}</div>
+    <span class="t-dur">${dur}</span>
+    <div class="t-act">
+      <button class="icon-btn small t-like ${t.liked ? 'liked' : ''}" aria-label="喜欢">${icon('heart')}</button>
+      <button class="icon-btn small t-more" aria-label="更多">${icon('more')}</button>
+    </div>`;
+  if (t.liked) row.querySelector('.t-like svg').style.fill = 'currentColor';
+  row.insertBefore(phNode(t.albumKey, t.rel, 'thumb'), row.querySelector('.t-main'));
+  if (player.currentRel() === t.rel) markRowPlaying(row);
+  if (selMode) {
+    row.classList.add('selectable');
+    if (selSet.has(t.rel)) row.classList.add('selected');
+    const idx = row.querySelector('.t-idx');
+    idx.innerHTML = `<span class="sel-check">${selSet.has(t.rel) ? icon('check') : ''}</span>`;
+  }
+  return row;
+}
+
+function markRowPlaying(row) {
+  row.classList.add('playing');
+  const idx = row.querySelector('.t-idx');
+  // 多选态下 .t-idx 显示的是勾选框，不能被律动条覆盖
+  if (idx && !selMode) idx.innerHTML = '<span class="eq-anim"><i></i><i></i><i></i></span>';
+}
+
+export function updatePlayingRows() {
+  const cur = player.currentRel();
+  document.querySelectorAll('.trow.playing').forEach(r => {
+    if (r.dataset.rel !== cur) {
+      r.classList.remove('playing');
+      // 序号必须用完整列表的位置：DOM 里只有分块渲染出的那一部分，
+      // 按 DOM 兄弟节点算序号会在列表很长时错位
+      const idxInList = listContext.indexOf(r.dataset.rel);
+      const n = idxInList >= 0 ? idxInList + 1
+        : [...r.parentNode.children].filter(x => x.classList.contains('trow')).indexOf(r) + 1;
+      const idx = r.querySelector('.t-idx');
+      if (idx && !selMode) idx.innerHTML = `<span>${n}</span>`;
+    }
+  });
+  if (cur) {
+    const row = document.querySelector(`.trow[data-rel="${CSS.escape(cur)}"]`);
+    if (row && !row.classList.contains('playing')) markRowPlaying(row);
+  }
+}
+
+export function bindListEvents(listEl, ctx = {}) {
+  selCtx = ctx;
+  listEl.addEventListener('click', (e) => {
+    const row = e.target.closest('.trow');
+    if (!row) return;
+    const rel = row.dataset.rel;
+    const t = byRel.get(rel);
+    if (!t) return;
+    if (selMode) { toggleSel(rel, row); return; }
+    if (e.target.closest('.t-more')) {
+      const r = e.target.closest('.t-more').getBoundingClientRect();
+      showMenu(trackMenu(t, ctx), r.left, r.bottom + 4);
+      return;
+    }
+    if (e.target.closest('.t-like')) { toggleLike(t); return; }
+    if (player.currentRel() === rel) { player.toggle(); return; }
+    // 播放：以完整列表为队列（分块渲染时 DOM 里只有前几十行，不能读 DOM）
+    const rows = listContext.length ? listContext : [...listEl.querySelectorAll('.trow')].map(x => x.dataset.rel);
+    player.playRels(rows, rel);
+  });
+  listEl.addEventListener('contextmenu', (e) => {
+    if (selMode) { e.preventDefault(); return; }
+    const row = e.target.closest('.trow');
+    if (!row) return;
+    e.preventDefault();
+    const t = byRel.get(row.dataset.rel);
+    if (t) showMenu(trackMenu(t, ctx), e.clientX, e.clientY);
+  });
+  // 长按进入多选（移动端没有右键）
+  let pressTimer = 0, pressStart = null;
+  listEl.addEventListener('pointerdown', (e) => {
+    if (selMode || e.target.closest('button')) return;
+    const row = e.target.closest('.trow');
+    if (!row || !byRel.get(row.dataset.rel)) return;
+    pressStart = { x: e.clientX, y: e.clientY };
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(() => {
+      pressTimer = 0;
+      try { navigator.vibrate && navigator.vibrate(15); } catch { }
+      enterSelect(row.dataset.rel);
+    }, 480);
+  });
+  const cancelPress = (e) => {
+    clearTimeout(pressTimer);
+    pressTimer = 0;
+    if (pressStart && e && (Math.abs(e.clientX - pressStart.x) > 10 || Math.abs(e.clientY - pressStart.y) > 10)) pressStart = null;
+  };
+  listEl.addEventListener('pointermove', cancelPress);
+  listEl.addEventListener('pointerup', () => { clearTimeout(pressTimer); pressTimer = 0; });
+  listEl.addEventListener('pointercancel', () => { clearTimeout(pressTimer); pressTimer = 0; });
+  listEl.addEventListener('scroll', () => { clearTimeout(pressTimer); }, { passive: true });
+}
+
+export function refreshList() {
+  // 先记住光标位置：重渲染会换掉输入框，不记的话光标会跳到末尾
+  const inp = document.querySelector('.search-wrap input');
+  const sel = inp ? { start: inp.selectionStart, end: inp.selectionEnd } : null;
+  // 必须走 renderContent()（它会先清空容器）。
+  // 之前在歌曲页直接调 renderSongs()，而 renderSongs 只往容器里 append、不清空，
+  // 结果每敲一个字符就往页面后面追加一整份视图 —— 出现两个搜索框、两份列表。
+  renderContent();
+  restoreSearchFocus(sel);
+}
+
+export function toggleLike(t) {
+  t.liked = !t.liked;
+  t.likedAt = t.liked ? Date.now() : undefined;
+  db.putTrack({ ...t });
+  document.querySelectorAll(`.trow[data-rel="${CSS.escape(t.rel)}"] .t-like`).forEach(b => {
+    b.classList.toggle('liked', t.liked);
+    const svg = b.querySelector('svg');
+    if (svg) svg.style.fill = t.liked ? 'currentColor' : 'none';
+  });
+  toast(t.liked ? '已加入喜欢的音乐' : '已取消喜欢');
+  if (nav.tab === 'playlists' && !nav.detail) renderContent();
+}
+
+/* ---------------- 多选模式 ---------------- */
+
+export const isSelecting = () => selMode;
+
+/** 导航位置变了要清掉多选（由 views.js 在切换视图时调用） */
+export function resetSelection() {
+  selMode = false;
+  selSet.clear();
+  document.body.classList.remove('selecting');
+  removeSelBar();
+}
+
+/** 进入多选（firstRel 为初始选中项）；退出后恢复普通列表 */
+function enterSelect(firstRel) {
+  selMode = true;
+  selSet.clear();
+  if (firstRel) selSet.add(firstRel);
+  document.body.classList.add('selecting');
+  renderContent();
+  updateSelBar();
+}
+
+/** 退出多选并恢复渲染 */
+export function exitSelect() {
+  selMode = false;
+  selSet.clear();
+  document.body.classList.remove('selecting');
+  removeSelBar();
+  renderContent();
+}
+
+function toggleSel(rel, row) {
+  if (selSet.has(rel)) selSet.delete(rel); else selSet.add(rel);
+  if (row) {
+    row.classList.toggle('selected', selSet.has(rel));
+    const idx = row.querySelector('.t-idx');
+    if (idx) idx.innerHTML = `<span class="sel-check">${selSet.has(rel) ? icon('check') : ''}</span>`;
+  }
+  updateSelBar();
+}
+
+export function removeSelBar() {
+  document.getElementById('selBar')?.remove();
+}
+
+export function updateSelBar() {
+  if (!selMode) { removeSelBar(); return; }
+  let bar = document.getElementById('selBar');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'selBar';
+    bar.className = 'sel-bar';
+    document.body.appendChild(bar);
+  }
+  const n = selSet.size;
+  const dis = n ? '' : 'disabled style="opacity:.5"';
+  bar.innerHTML = `
+    <button class="icon-btn small" id="selClose" aria-label="退出多选" title="退出多选">${icon('x')}</button>
+    <b>已选 ${n} 首</b>
+    <button class="btn ghost small" id="selAll" ${listContext.length ? '' : 'disabled style="opacity:.5"'}>全选</button>
+    <button class="btn ghost small" id="selPlayNext" ${dis}>下一首播放</button>
+    <button class="btn ghost small" id="selQueueAdd" ${dis}>加入队列</button>
+    ${selCtx.playlistId ? `<button class="btn ghost-danger small" id="selRemove" ${dis}>从列表移除</button>` : ''}
+    <button class="btn small" id="selToPl" ${dis}>添加到播放列表</button>`;
+
+  bar.querySelector('#selClose').addEventListener('click', exitSelect);
+  bar.querySelector('#selAll').addEventListener('click', () => {
+    for (const r of listContext) selSet.add(r);
+    document.querySelectorAll('.trow.selectable').forEach(row => {
+      row.classList.add('selected');
+      const idx = row.querySelector('.t-idx');
+      if (idx) idx.innerHTML = `<span class="sel-check">${icon('check')}</span>`;
+    });
+    updateSelBar();
+  });
+  bar.querySelector('#selPlayNext').addEventListener('click', () => { if (n) { player.playNextInQueue([...selSet]); exitSelect(); } });
+  bar.querySelector('#selQueueAdd').addEventListener('click', () => { if (n) { player.addToQueueEnd([...selSet]); exitSelect(); } });
+  bar.querySelector('#selToPl').addEventListener('click', (e) => {
+    if (!n) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const items = [
+      ...playlists.map(p => ({ label: p.name, icon: 'playlist', onClick: () => addToPlaylistMany(p, [...selSet]) })),
+      '-',
+      {
+        label: '新建播放列表…', icon: 'plus',
+        onClick: async () => {
+          const name = await promptDialog('新建播放列表', '播放列表名称');
+          if (!name) return;
+          const p = { id: crypto.randomUUID(), name, rels: [...selSet], created: Date.now() };
+          await db.putPlaylist(p);
+          await loadPlaylists();
+          toast(`已创建并加入 ${selSet.size} 首`);
+          exitSelect();
+        },
+      },
+    ];
+    showMenu(items, r.left, r.bottom + 6);
+  });
+  if (selCtx.playlistId) {
+    bar.querySelector('#selRemove').addEventListener('click', async () => {
+      const p = playlists.find(x => x.id === selCtx.playlistId);
+      if (!p) return;
+      const before = p.rels.length;
+      p.rels = p.rels.filter(r => !selSet.has(r));
+      await db.putPlaylist(p);
+      toast(`已移除 ${before - p.rels.length} 首`);
+      exitSelect();
+    });
+  }
+}
+
+async function addToPlaylistMany(p, rels) {
+  const fresh = rels.filter(r => !p.rels.includes(r));
+  if (!fresh.length) { toast(`「${p.name}」中已有所选歌曲`); return; }
+  p.rels.push(...fresh);
+  await db.putPlaylist(p);
+  toast(`已把 ${fresh.length} 首加入「${p.name}」`);
+}
+
+/* ---------------- 曲目菜单 ---------------- */
+
+function trackMenu(t, ctx) {
+  const items = [];
+  const playlistsItems = playlists.map(p => ({
+    label: p.name, icon: 'playlist',
+    onClick: () => addToPlaylist(p, t.rel),
+  }));
+  items.push(
+    { label: '多选', icon: 'check', onClick: () => enterSelect(t.rel) },
+    { label: '播放', icon: 'play', onClick: () => player.playRels([t.rel], t.rel) },
+    { label: '下一首播放', icon: 'playNext', onClick: () => player.playNextInQueue(t.rel) },
+    { label: '加入队列', icon: 'queueAdd', onClick: () => player.addToQueueEnd(t.rel) },
+    '-',
+    {
+      label: '添加到播放列表', icon: 'plus',
+      children: [...playlistsItems, '-', { label: '新建播放列表…', icon: 'plus', onClick: async () => { const name = await promptDialog('新建播放列表', '播放列表名称'); if (name) { const p = { id: crypto.randomUUID(), name, rels: [t.rel], created: Date.now() }; await db.putPlaylist(p); await loadPlaylists(); toast('已创建并加入'); if (nav.tab === 'playlists') renderContent(); } } }],
+    },
+    { label: '查看专辑', icon: 'disc', onClick: () => { nav.detail = { type: 'album', key: t.albumKey, title: t.album }; render(); } },
+    { label: '查看歌手', icon: 'mic', onClick: () => { nav.detail = { type: 'artist', key: t.artist, title: t.artist }; render(); } },
+    { label: t.liked ? '取消喜欢' : '喜欢', icon: 'heart', onClick: () => toggleLike(t) },
+  );
+  if (ctx.playlistId) {
+    items.push('-',
+      {
+        label: '从播放列表移除', icon: 'trash', danger: true,
+        onClick: async () => {
+          const p = playlists.find(x => x.id === ctx.playlistId);
+          if (!p) return;
+          const idx = p.rels.indexOf(t.rel);
+          if (idx >= 0) p.rels.splice(idx, 1);
+          await db.putPlaylist(p);
+          renderContent();
+          toast('已移除');
+        },
+      });
+  }
+  return items;
+}
+
+async function addToPlaylist(p, rel) {
+  if (p.rels.includes(rel)) { toast('已在该播放列表中'); return; }
+  p.rels.push(rel);
+  await db.putPlaylist(p);
+  toast(`已加入「${p.name}」`);
 }

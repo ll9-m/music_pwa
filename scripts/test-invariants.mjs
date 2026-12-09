@@ -95,7 +95,7 @@ const CHECKS = [
     test: (s) => /paintRange\(inp\)/.test(s),
   },
   {
-    id: 'D18', file: 'js/views.js', desc: '虚拟卡片（喜欢/最近播放）不再渲染无响应的「⋯」',
+    id: 'D18', file: 'js/views-pages.js', desc: '虚拟卡片（喜欢/最近播放）不再渲染无响应的「⋯」',
     test: (s) => /c\.pl \? `<button class="icon-btn small pl-more/.test(s),
   },
   {
@@ -181,14 +181,14 @@ const CHECKS = [
     test: (s) => (s.match(/var\(--on-accent\)/g) || []).length >= 3,
   },
   {
-    id: 'V6', file: 'js/views.js', desc: '歌曲/专辑/歌手三页统一用 mountSearch（清除按钮 + Esc）',
+    id: 'V6', file: 'js/views-pages.js', desc: '歌曲/专辑/歌手三页统一用 mountSearch（清除按钮 + Esc）',
     test: (s) => (s.match(/mountSearch\(/g) || []).length >= 3,
   },
   {
     id: 'K3', file: 'js/util.js', desc: 'extOf/dirOf/nameOf 收敛到 util.js，scanner/views 不再各写一份',
     test: (s) => /export const extOf/.test(s) && /export const dirOf/.test(s) && /export const nameOf/.test(s)
       && /from '\.\/util\.js'/.test(read('js/scanner.js'))
-      && /from '\.\/util\.js'/.test(read('js/views.js')),
+      && /from '\.\/util\.js'/.test(read('js/views-pages.js')),
   },
   {
     id: 'CACHE', file: 'index.html', desc: 'index.html 的 APP_CACHE 与 sw.js 的 CACHE 一致（不一致会互删缓存导致首屏白屏）',
@@ -283,7 +283,7 @@ const CHECKS = [
   {
     id: 'B3', file: 'js/views-settings.js', desc: '设置页提供播放条频谱开关，且版本文案已更新',
     test: (s) => /id="swBarSpec"/.test(s) && /setPref\('barSpectrumOn'/.test(s) && /pbSpectrum\.sync\(\)/.test(s)
-      && /APP_VERSION = '1\.2\.2'/.test(read('js/views.js')),
+      && /APP_VERSION = '1\.2\.3'/.test(read('js/views.js')),
   },
 ];
 
