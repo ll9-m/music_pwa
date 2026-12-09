@@ -271,6 +271,20 @@ const CHECKS = [
       return bare.length === 0 && !/#view[^{]*\{[^}]*transform/.test(s);
     },
   },
+  {
+    id: 'B1', file: 'sw.js', desc: '播放条频谱的样式与脚本都进入预缓存清单',
+    test: (s) => /'\.\/css\/pb-spectrum\.css'/.test(s) && /'\.\/js\/pb-spectrum\.js'/.test(s)
+      && /css\/pb-spectrum\.css/.test(read('index.html')),
+  },
+  {
+    id: 'B2', file: 'js/main.js', desc: 'pbSpectrum.init() 在启动流程里被调用（否则画布不会建）',
+    test: (s) => /import \* as pbSpectrum from '\.\/pb-spectrum\.js'/.test(s) && /pbSpectrum\.init\(\)/.test(s),
+  },
+  {
+    id: 'B3', file: 'js/views.js', desc: '设置页提供播放条频谱开关，且版本文案已更新',
+    test: (s) => /id="swBarSpec"/.test(s) && /setPref\('barSpectrumOn'/.test(s) && /pbSpectrum\.sync\(\)/.test(s)
+      && /APP_VERSION = '1\.2\.0'/.test(s),
+  },
 ];
 
 // 尚未修复的编号：只提示、不失败（修复落地后移入 ENFORCED）
@@ -283,7 +297,7 @@ const ENFORCED = new Set([
   'K3', 'CACHE',
   'WP1', 'WP2', 'WP3', 'WP4', 'WP5', 'WP6', 'WP7',
   'T1', 'T2', 'T3', 'T4',
-  'SC1', 'M1', 'M2', 'M3',
+  'SC1', 'M1', 'M2', 'M3', 'B1', 'B2', 'B3',
 ]);
 
 let pass = 0, fail = 0, pending = 0;

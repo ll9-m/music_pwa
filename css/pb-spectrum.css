@@ -1,0 +1,12 @@
+/* ================= 播放条频谱 =================
+   画布由 js/pb-spectrum.js 插进 #playbar，贴着底边、压在控件之下：
+   z-index:-1 —— 播放条自身是层叠上下文（position:fixed + z-index:60），
+   所以它画在面板背景之上、进度线与控件之下，不会挡住任何可交互内容。 */
+#pbSpectrum {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  width: 100%; height: 26px;
+  pointer-events: none;
+  z-index: -1;
+  opacity: .8;
+}
+html[data-theme="light"] #pbSpectrum { opacity: .55; }

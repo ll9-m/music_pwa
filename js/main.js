@@ -11,6 +11,7 @@ import * as ambient from './ambient.js';
 import * as wallpaper from './wallpaper.js';
 import * as tint from './tint.js';
 import * as motion from './motion.js';
+import * as pbSpectrum from './pb-spectrum.js';
 
 // preload='metadata'：只取时长/标签，不把整首歌缓冲进内存
 const audio = new Audio();
@@ -33,6 +34,7 @@ async function boot() {
   bindFileHandling();
   views.init();
   np.init();
+  pbSpectrum.init();
 
   player.init(audio, views.trackByRel, () => eq.ensureGraph(audio));
   // 先把 audio 元素登记给 eq：之后切到玻璃主题时 ambient 才能主动补建分析器

@@ -93,7 +93,7 @@ export function getBeatAnalyser() { return hooked ? beatAnalyser : null; }
 export function resumeCtx() { if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => { }); }
 
 // ---------- 频谱绘制 ----------
-export function drawSpectrum(canvas, accent) {
+export function drawSpectrum(canvas, accent, bars = 28) {
   const an = getAnalyser();
   if (!an) return false;
   const dpr = Math.min(2, devicePixelRatio || 1);
@@ -106,7 +106,7 @@ export function drawSpectrum(canvas, accent) {
   }
   const g = canvas.getContext('2d');
   g.clearRect(0, 0, canvas.width, canvas.height);
-  const n = 28;
+  const n = bars;
   if (!freqBuf || freqBuf.length !== an.frequencyBinCount) freqBuf = new Uint8Array(an.frequencyBinCount);
   const data = freqBuf;
   an.getByteFrequencyData(data);

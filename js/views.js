@@ -13,8 +13,9 @@ import * as ambient from './ambient.js';
 import * as wallpaper from './wallpaper.js';
 import * as tint from './tint.js';
 import * as motion from './motion.js';
+import * as pbSpectrum from './pb-spectrum.js';
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 
 let tracks = [];
 const byRel = new Map();
@@ -1343,6 +1344,7 @@ function renderSettings() {
     <div class="card set-group">
       <div class="set-row"><div class="lab"><b>显示歌词</b><span>自动读取同名 .lrc / .krc（酷狗）文件</span></div><label class="switch"><input type="checkbox" id="swLyrics" ${p.lyricsOn ? 'checked' : ''}><span class="knob"></span></label></div>
       <div class="set-row"><div class="lab"><b>频谱动画</b><span>正在播放界面底部</span></div><label class="switch"><input type="checkbox" id="swViz" ${p.visualizerOn ? 'checked' : ''}><span class="knob"></span></label></div>
+      <div class="set-row"><div class="lab"><b>播放条频谱</b><span>贴着播放条底边的一条实时频谱，颜色跟随封面主色</span></div><label class="switch"><input type="checkbox" id="swBarSpec" ${p.barSpectrumOn ? 'checked' : ''}><span class="knob"></span></label></div>
       <div class="set-row"><div class="lab"><b>记住播放进度</b><span>下次打开时恢复上次队列与进度</span></div><label class="switch"><input type="checkbox" id="swRestore" ${p.restoreOn ? 'checked' : ''}><span class="knob"></span></label></div>
     </div>
 
@@ -1467,6 +1469,10 @@ function renderSettings() {
   // 开关
   wrap.querySelector('#swLyrics').addEventListener('change', (e) => setPref('lyricsOn', e.target.checked));
   wrap.querySelector('#swViz').addEventListener('change', (e) => setPref('visualizerOn', e.target.checked));
+  wrap.querySelector('#swBarSpec').addEventListener('change', (e) => {
+    setPref('barSpectrumOn', e.target.checked);
+    pbSpectrum.sync();
+  });
   wrap.querySelector('#swRestore').addEventListener('change', (e) => setPref('restoreOn', e.target.checked));
   // EQ
   wrap.querySelector('#swEq').addEventListener('change', (e) => { eq.setEqOn(e.target.checked); renderContent(); });
@@ -1570,6 +1576,7 @@ function renderSettings() {
         ambient.syncTheme();   // 玻璃主题要同步启用背景画布，只换 CSS 变量是不够的
         wallpaper.syncTheme(); // 壁纸背景同理：接管时要把海面关掉
         tint.refresh();        // 备份里带着开关与主题，染色要跟着重算
+        pbSpectrum.sync();     // 播放条频谱的开关同理
       }
       await loadFromDB();
       renderContent();

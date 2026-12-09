@@ -8,6 +8,7 @@ export const DEFAULTS = {
   sortDir: 'asc',
   lyricsOn: true,
   visualizerOn: true,
+  barSpectrumOn: true,       // 播放条底边的实时频谱
   eqOn: false,
   eqGains: [0, 0, 0, 0, 0],  // dB, 频段 [60, 230, 910, 3600, 14000]
   volume: 0.9,
