@@ -1,7 +1,7 @@
 // 视图渲染：歌曲 / 专辑 / 歌手 / 播放列表 / 设置 + 详情页
 import * as db from './db.js';
 import { prefs, setPref } from './prefs.js';
-import { icon, esc, fmtTime, toast, showMenu, confirmDialog, promptDialog, debounce, gradFor, collator } from './ui.js';
+import { icon, esc, fmtTime, toast, showMenu, confirmDialog, promptDialog, gradFor, collator } from './ui.js';
 import * as scanner from './scanner.js';
 import * as player from './player.js';
 import * as art from './art.js';
@@ -9,8 +9,10 @@ import { trackIdOf } from './backup.js';
 import { dirOf } from './util.js';
 import * as motion from './motion.js';
 import { renderSettings as renderSettingsPage } from './views-settings.js';
+import { norm, buildSearchIndex, matchSearch, sortTracks, albumsOf, mountSearch, restoreSearchFocus, clearSearchFocus } from './views-query.js';
+import { makeChunkList, destroyChunkLists } from './views-list.js';
 
-export const APP_VERSION = '1.2.1';
+export const APP_VERSION = '1.2.2';
 
 let tracks = [];
 const byRel = new Map();
@@ -45,7 +47,7 @@ export async function loadFromDB() {
   byRel.clear();
   for (const [rel, t] of merged) byRel.set(rel, t);
   tracks = [...merged.values()];
-  buildSearchIndex();
+  buildSearchIndex(tracks);
   if (missing.length) await db.bulkPutTracks(missing);
   await loadPlaylists();
 }
@@ -104,128 +106,12 @@ function phNode(key, rel, cls, iconName = 'note', size) {
   return d;
 }
 
-// ---------- 数据查询 ----------
-function norm(s) { return (s || '').toLowerCase(); }
-// 检索索引：每首曲目只做一次小写化，搜索时只做 includes
-let searchIndex = new Map();
-function buildSearchIndex() {
-  searchIndex = new Map();
-  for (const t of tracks) {
-    searchIndex.set(t.rel, `${t.title || ''}\n${t.artist || ''}\n${t.album || ''}`.toLowerCase());
-  }
-}
-function matchSearch(t, q) {
-  if (!q) return true;
-  const hay = searchIndex.get(t.rel);
-  if (hay != null) return hay.includes(q);
-  return norm(t.title).includes(q) || norm(t.artist).includes(q) || norm(t.album).includes(q);
-}
-
-// ---------- 搜索框通用绑定 ----------
-// IME 组合期间（打拼音未选字）绝不能触发过滤/重渲染：重渲染会替换输入框或抢焦点，
-// 直接掐断输入法，表现为「只能打出拼音字母、中文打不出来」。
-// 组合结束后（compositionend）再统一读取最终文本执行一次过滤。
-// 非组合输入防抖 140ms：全量过滤+排序+重建视图很重，逐键执行会卡顿。
-function bindSearch(input, onQuery) {
-  let composing = false;
-  const debounced = debounce((v) => {
-    // 输入框已被替换（重渲染）时丢弃这次结果，避免旧关键词写回
-    if (input.isConnected) onQuery(v);
-  }, 140);
-  input.addEventListener('compositionstart', () => { composing = true; debounced.cancel(); });
-  input.addEventListener('compositionend', () => { composing = false; onQuery(input.value); });
-  input.addEventListener('input', () => { if (!composing) debounced(input.value); });
-  return debounced;
-}
-// 三页共用的搜索框：清除按钮、Esc 清空、IME 组合保护
-// opts: { style } 附加样式，{ before } 插入到指定元素之前
-function mountSearch(head, placeholder, onChange, opts = {}) {
-  const wrap = document.createElement('div');
-  wrap.className = 'search-wrap';
-  if (opts.style) wrap.style.cssText = opts.style;
-  wrap.innerHTML = `${icon('search')}<input placeholder="${esc(placeholder)}" value="${esc(nav.search)}"><button class="clear" ${nav.search ? '' : 'hidden'}>${icon('x')}</button>`;
-  if (opts.before) head.insertBefore(wrap, opts.before);
-  else head.appendChild(wrap);
-  const input = wrap.querySelector('input');
-  const clearBtn = wrap.querySelector('.clear');
-  const apply = (v) => {
-    nav.search = v;
-    searchFocus = true;
-    clearBtn.hidden = !v;
-    const cur = document.querySelector('.search-wrap input');
-    const sel = cur ? { start: cur.selectionStart, end: cur.selectionEnd } : null;
-    onChange();
-    restoreSearchFocus(sel);
-  };
-  const cancel = bindSearch(input, apply);
-  const clear = () => {
-    cancel();
-    nav.search = '';
-    searchFocus = false;
-    input.value = '';
-    clearBtn.hidden = true;
-    onChange();
-    restoreSearchFocus();
-  };
-  clearBtn.addEventListener('click', clear);
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && nav.search) { e.preventDefault(); clear(); }
-  });
-  return { input, cancel };
-}
-
-// 重渲染后把焦点与光标还给搜索框（只在搜索态下需要）。
-// 光标位置要按重渲染前的选区还原：直接设成末尾的话，
-// 在中间编辑时每次按键光标都会跳到末尾
-function restoreSearchFocus(sel) {
-  setTimeout(() => {
-    const input = document.querySelector('.search-wrap input');
-    if (searchFocus && input && document.activeElement !== input) {
-      input.focus();
-      const p = sel && sel.start != null ? sel : { start: input.value.length, end: input.value.length };
-      try { input.setSelectionRange(p.start, p.end); } catch { /* 某些输入类型不支持 */ }
-    }
-  }, 0);
-}
-
-const numSort = (k) => (a, b) => ((a[k] ?? -1) - (b[k] ?? -1));
-function sortTracks(list, key = prefs().sortKey, dir = prefs().sortDir) {
-  const cmp = {
-    title: (a, b) => collator.compare(a.title || '', b.title || ''),
-    artist: (a, b) => collator.compare(a.artist || '', b.artist || '') || collator.compare(a.title || '', b.title || ''),
-    album: (a, b) => collator.compare(a.album || '', b.album || '') || collator.compare(a.trackNo ?? 0, b.trackNo ?? 0) || collator.compare(a.title || '', b.title || ''),
-    addedAt: numSort('addedAt'),
-    playCount: numSort('playCount'),
-    lastPlayed: numSort('lastPlayed'),
-    duration: numSort('duration'),
-  }[key] || ((a, b) => collator.compare(a.title || '', b.title || ''));
-  const mul = dir === 'desc' ? -1 : 1;
-  return [...list].sort((a, b) => mul * cmp(a, b));
-}
-
-function albumsOf(list) {
-  const map = new Map();
-  for (const t of list) {
-    let a = map.get(t.albumKey);
-    if (!a) {
-      a = { key: t.albumKey, album: t.album, artist: t.albumArtist || t.artist, year: t.year, tracks: [], dur: 0 };
-      map.set(t.albumKey, a);
-    }
-    if (a.year == null && t.year != null) a.year = t.year;
-    a.tracks.push(t);
-    a.dur += t.duration || 0;
-  }
-  return [...map.values()];
-}
-
 // ---------- 渲染 ----------
 let rootEl, headerEl, navEl, actionsEl, sideCountEl, sideSrcEl, contentEl;
 // 当前视图的完整曲目顺序（分块渲染后 DOM 里只有一部分，队列必须用这个，而不是读 DOM）
 let listContext = [];
 // 分块渲染句柄：每次重渲染前销毁，避免 IntersectionObserver 泄漏
-let chunkHandles = [];
 // 搜索框在重渲染后需要恢复焦点
-let searchFocus = false;
 // ---------- 多选模式 ----------
 let selMode = false;
 const selSet = new Set();   // 已选 rel
@@ -270,7 +156,7 @@ function renderNav() {
     </button>`).join('');
   navEl.onclick = (e) => {
     const b = e.target.closest('[data-tab]');
-    if (b) { nav.tab = b.dataset.tab; nav.detail = null; nav.search = ''; searchFocus = false; render(); }
+    if (b) { nav.tab = b.dataset.tab; nav.detail = null; nav.search = ''; clearSearchFocus(); render(); }
   };
 }
 
@@ -302,8 +188,7 @@ function renderHeader() {
 
 function renderContent() {
   // 销毁上一视图的分块观察器
-  for (const h of chunkHandles) h.destroy();
-  chunkHandles = [];
+  destroyChunkLists();
   // 释放上一视图仍被 IO 观察的占位节点（IO 对其持强引用，不清会泄漏）
   for (const n of observedPh) artIO.unobserve(n);
   observedPh.clear();
@@ -410,7 +295,7 @@ function renderSongs() {
     <button class="icon-btn" id="btnSort" aria-label="排序" title="排序">${icon('sort')}</button>`;
   frag.appendChild(head);
   // 搜索框统一由 mountSearch 挂载（清除按钮、Esc、IME 组合保护都在里面）
-  mountSearch(head, '搜索歌曲、歌手、专辑', () => refreshList(), { before: head.querySelector('#btnSort') });
+  mountSearch(head, '搜索歌曲、歌手、专辑', () => refreshList(), { nav, before: head.querySelector('#btnSort') });
   head.querySelector('#btnSort').addEventListener('click', (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     const item = (k, label) => ({ label, icon: 'sort', checked: prefs().sortKey === k, onClick: () => { setPref('sortKey', k); refreshList(); } });
@@ -459,39 +344,6 @@ function renderSongs() {
   const chunk = makeChunkList(listEl, renderTrackRow);
   chunk.reset(list);
   bindListEvents(listEl);
-}
-
-function makeChunkList(container, renderRow, size = 60) {
-  const sentinel = document.createElement('div');
-  sentinel.className = 'chunk-sentinel';
-  let items = [], n = 0;
-  const io = new IntersectionObserver((es) => {
-    if (es[0].isIntersecting) loadMore();
-  }, { rootMargin: '600px' });
-  function loadMore() {
-    if (n >= items.length) return;
-    const end = Math.min(items.length, n + size);
-    const f = document.createDocumentFragment();
-    for (; n < end; n++) f.appendChild(renderRow(items[n], n));
-    container.insertBefore(f, sentinel);
-    motion.staggerRows(container);
-  }
-  container.appendChild(sentinel);
-  io.observe(sentinel);
-  const handle = {
-    reset(list) {
-      container.querySelectorAll('.trow, .arow, .acard').forEach(x => x.remove());
-      items = list; n = 0;
-      if (!container.contains(sentinel)) container.appendChild(sentinel);
-      loadMore();
-    },
-    destroy() {
-      io.disconnect();
-      items = []; n = 0;
-    },
-  };
-  chunkHandles.push(handle);
-  return handle;
 }
 
 function renderTrackRow(t, i) {
@@ -790,7 +642,7 @@ function renderAlbums() {
   const head = document.createElement('div');
   head.className = 'view-head';
   head.innerHTML = `<h2>专辑</h2>`;
-  mountSearch(head, '搜索专辑', () => { renderContent(); restoreSearchFocus(); }, { style: 'max-width:280px' });
+  mountSearch(head, '搜索专辑', () => { renderContent(); restoreSearchFocus(); }, { nav, style: 'max-width:280px' });
   frag.appendChild(head);
   if (!scanner.hasSource()) { frag.appendChild(scanner.pendingRootCount() ? reconnectSource() : emptySource()); contentEl.appendChild(frag); return; }
 
@@ -860,7 +712,7 @@ function renderArtists() {
   const head = document.createElement('div');
   head.className = 'view-head';
   head.innerHTML = `<h2>歌手</h2>`;
-  mountSearch(head, '搜索歌手', () => { renderContent(); restoreSearchFocus(); }, { style: 'max-width:280px' });
+  mountSearch(head, '搜索歌手', () => { renderContent(); restoreSearchFocus(); }, { nav, style: 'max-width:280px' });
   frag.appendChild(head);
   if (!scanner.hasSource()) { frag.appendChild(scanner.pendingRootCount() ? reconnectSource() : emptySource()); contentEl.appendChild(frag); return; }
 

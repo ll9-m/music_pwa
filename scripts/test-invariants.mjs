@@ -135,11 +135,11 @@ const CHECKS = [
     test: (s) => /stream\.on\('error'/.test(s),
   },
   {
-    id: 'D10', file: 'js/views.js', desc: '搜索防抖可取消（清空/换页时能立刻丢弃待执行结果）',
+    id: 'D10', file: 'js/views-query.js', desc: '搜索防抖可取消（清空/换页时能立刻丢弃待执行结果）',
     test: (s) => fn(s, 'bindSearch').includes('return debounced') && /debounced\.cancel\(\)/.test(s),
   },
   {
-    id: 'D11', file: 'js/views.js', desc: 'IME 组合期间不触发过滤（拼音能正常上屏）',
+    id: 'D11', file: 'js/views-query.js', desc: 'IME 组合期间不触发过滤（拼音能正常上屏）',
     test: (s) => /compositionstart/.test(s) && /compositionend/.test(s) && /if \(!composing\)/.test(s),
   },
   {
@@ -283,7 +283,7 @@ const CHECKS = [
   {
     id: 'B3', file: 'js/views-settings.js', desc: '设置页提供播放条频谱开关，且版本文案已更新',
     test: (s) => /id="swBarSpec"/.test(s) && /setPref\('barSpectrumOn'/.test(s) && /pbSpectrum\.sync\(\)/.test(s)
-      && /APP_VERSION = '1\.2\.1'/.test(read('js/views.js')),
+      && /APP_VERSION = '1\.2\.2'/.test(read('js/views.js')),
   },
 ];
 
