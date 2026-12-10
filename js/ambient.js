@@ -9,114 +9,8 @@
 // ============================================================
 import { getAnalyser, getBeatAnalyser, ensureGraph } from './eq.js';
 import { prefs } from './prefs.js';
-
-/* ---------------- 1. 三维单纯形噪声 ---------------- */
-
-const GRAD3 = new Float32Array([
-  1, 1, 0, -1, 1, 0, 1, -1, 0, -1, -1, 0,
-  1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, -1,
-  0, 1, 1, 0, -1, 1, 0, 1, -1, 0, -1, -1,
-]);
-const PERM = new Uint8Array(512);
-const PERM12 = new Uint8Array(512);
-
-(function seedTables() {
-  // 置换表用固定种子打乱：随机数也来自函数，每次启动画面一致
-  let s = 1123581321;
-  const rnd = () => {
-    s |= 0; s = (s + 0x6d2b79f5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  const p = new Uint8Array(256);
-  for (let i = 0; i < 256; i++) p[i] = i;
-  for (let i = 255; i > 0; i--) {
-    const j = Math.floor(rnd() * (i + 1));
-    const tmp = p[i]; p[i] = p[j]; p[j] = tmp;
-  }
-  for (let i = 0; i < 512; i++) {
-    PERM[i] = p[i & 255];
-    PERM12[i] = PERM[i] % 12;
-  }
-})();
-
-const F3 = 1 / 3;
-const G3 = 1 / 6;
-
-function snoise3(xin, yin, zin) {
-  const s = (xin + yin + zin) * F3;
-  const i = Math.floor(xin + s);
-  const j = Math.floor(yin + s);
-  const k = Math.floor(zin + s);
-  const t = (i + j + k) * G3;
-  const x0 = xin - (i - t);
-  const y0 = yin - (j - t);
-  const z0 = zin - (k - t);
-
-  let i1, j1, k1, i2, j2, k2;
-  if (x0 >= y0) {
-    if (y0 >= z0) { i1 = 1; j1 = 0; k1 = 0; i2 = 1; j2 = 1; k2 = 0; }
-    else if (x0 >= z0) { i1 = 1; j1 = 0; k1 = 0; i2 = 1; j2 = 0; k2 = 1; }
-    else { i1 = 0; j1 = 0; k1 = 1; i2 = 1; j2 = 0; k2 = 1; }
-  } else {
-    if (y0 < z0) { i1 = 0; j1 = 0; k1 = 1; i2 = 0; j2 = 1; k2 = 1; }
-    else if (x0 < z0) { i1 = 0; j1 = 1; k1 = 0; i2 = 0; j2 = 1; k2 = 1; }
-    else { i1 = 0; j1 = 1; k1 = 0; i2 = 1; j2 = 1; k2 = 0; }
-  }
-
-  const x1 = x0 - i1 + G3, y1 = y0 - j1 + G3, z1 = z0 - k1 + G3;
-  const x2 = x0 - i2 + 2 * G3, y2 = y0 - j2 + 2 * G3, z2 = z0 - k2 + 2 * G3;
-  const x3 = x0 - 1 + 3 * G3, y3 = y0 - 1 + 3 * G3, z3 = z0 - 1 + 3 * G3;
-
-  const ii = i & 255, jj = j & 255, kk = k & 255;
-  const gi0 = PERM12[ii + PERM[jj + PERM[kk]]] * 3;
-  const gi1 = PERM12[ii + i1 + PERM[jj + j1 + PERM[kk + k1]]] * 3;
-  const gi2 = PERM12[ii + i2 + PERM[jj + j2 + PERM[kk + k2]]] * 3;
-  const gi3 = PERM12[ii + 1 + PERM[jj + 1 + PERM[kk + 1]]] * 3;
-
-  let n = 0;
-  let t0 = 0.6 - x0 * x0 - y0 * y0 - z0 * z0;
-  if (t0 > 0) { t0 *= t0; n += t0 * t0 * (GRAD3[gi0] * x0 + GRAD3[gi0 + 1] * y0 + GRAD3[gi0 + 2] * z0); }
-  let t1 = 0.6 - x1 * x1 - y1 * y1 - z1 * z1;
-  if (t1 > 0) { t1 *= t1; n += t1 * t1 * (GRAD3[gi1] * x1 + GRAD3[gi1 + 1] * y1 + GRAD3[gi1 + 2] * z1); }
-  let t2 = 0.6 - x2 * x2 - y2 * y2 - z2 * z2;
-  if (t2 > 0) { t2 *= t2; n += t2 * t2 * (GRAD3[gi2] * x2 + GRAD3[gi2 + 1] * y2 + GRAD3[gi2 + 2] * z2); }
-  let t3 = 0.6 - x3 * x3 - y3 * y3 - z3 * z3;
-  if (t3 > 0) { t3 *= t3; n += t3 * t3 * (GRAD3[gi3] * x3 + GRAD3[gi3 + 1] * y3 + GRAD3[gi3 + 2] * z3); }
-
-  return 32 * n;
-}
-
-/* ---------------- 2. 高度场：四种函数，随时间缓慢轮换 ---------------- */
-
-const MODES = [
-  { zh: '噪声场', dur: 26000 },
-  { zh: '涟漪', dur: 20000 },
-  { zh: '山脊', dur: 22000 },
-  { zh: '叠加波', dur: 20000 },
-];
-
-function heightField(mode, x, z, t) {
-  if (mode === 1) {
-    const r = Math.sqrt(x * x + z * z);
-    return 4.2 * Math.exp(-r / 26) * Math.sin(0.62 * r - 2 * t)
-      + snoise3(x / 9, z / 9, t / 5) * 0.5;
-  }
-  if (mode === 2) {
-    // 山脊模式线最密，抬高会糊成一张网，振幅压一点给歌词留空间
-    const n = 1 - Math.abs(snoise3(x / 20, z / 20, t / 10));
-    return n * n * 6.4 - 2;
-  }
-  if (mode === 3) {
-    return 1.6 * Math.sin(x * 0.22 + t * 1.1)
-      + 1.4 * Math.sin(z * 0.17 - t * 0.9 + x * 0.08)
-      + 1.1 * Math.sin((x + z) * 0.11 + t * 0.6)
-      + 0.8 * Math.sin(x * 0.05 - z * 0.13 + t * 1.7)
-      + snoise3(x / 7, z / 7, t / 4) * 0.6;
-  }
-  return (snoise3(x / 12, z / 12, t / 6) + snoise3(x / 4.5, z / 4.5, t / 3.5) * 0.35) * 6;
-}
+import { heightField, MODES } from './ambient-noise.js';
+import { BAND_COUNT, FOG_COUNT, STYLE_CRISP, STYLE_HALO, SKY_STOPS, SEA_STOPS, BODY_STROKE, GLOW_RGB, DUST_RGB, startTint, advanceTint, tintInfo } from './ambient-style.js';
 
 /* ---------------- 3. 场景常量与状态 ---------------- */
 
@@ -132,79 +26,6 @@ const FOG_D1 = Math.sqrt(-Math.log(1 - 0.28)) / FOG;
 const FOG_D2 = Math.sqrt(-Math.log(1 - 0.62)) / FOG;
 
 // 高度分色带：深谷 → 浅滩 → 能量线 → 浪尖
-const BAND_RGB = [
-  [12, 66, 54],
-  [26, 122, 100],
-  [66, 214, 166],
-  [196, 246, 255],
-];
-const FOG_STEPS = [1, 0.44, 0.17];
-const BAND_COUNT = BAND_RGB.length;
-const FOG_COUNT = FOG_STEPS.length;
-
-let STYLE_CRISP = [];
-let STYLE_HALO = [];
-
-let SKY_STOPS = [];
-let SEA_STOPS = [];
-let BODY_STROKE = 'rgba(2, 11, 9, .6)';
-let GLOW_RGB = [];
-let DUST_RGB = [160, 240, 220];
-
-// 封面主色混色：各图层按不同比例往主色靠，保留「深谷暗、浪尖亮」的层次
-const BASE_SKY_RGB = [[3, 8, 6], [4, 18, 15], [5, 25, 20], [2, 10, 8]];
-const BASE_SEA_RGB = [[4, 18, 15], [4, 22, 18], [2, 12, 10], [1, 6, 5]];
-const BASE_GLOW_RGB = [[70, 230, 176], [46, 150, 170]];
-const BASE_DUST_RGB = [160, 240, 220];
-const BAND_MIX = [0.34, 0.55, 0.82, 0.46];
-const SKY_MIX = 0.2;
-const SEA_MIX = 0.18;
-const GLOW_MIX = 0.85;
-const DUST_MIX = 0.7;
-
-let tintCur = { rgb: [66, 214, 166], k: 0 };   // k=0 即主题默认配色
-let tintFrom = null;
-let tintTo = null;
-let tintT = 1;
-let tintStep = 0;
-
-const mixRgb = (base, w) => {
-  const k = tintCur.k * w;
-  return [
-    Math.round(base[0] + (tintCur.rgb[0] - base[0]) * k),
-    Math.round(base[1] + (tintCur.rgb[1] - base[1]) * k),
-    Math.round(base[2] + (tintCur.rgb[2] - base[2]) * k),
-  ];
-};
-
-const css = (rgb, a) => (a === undefined
-  ? `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`
-  : `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a})`);
-
-function rebuildStyles() {
-  SKY_STOPS = BASE_SKY_RGB.map(c => css(mixRgb(c, SKY_MIX)));
-  SEA_STOPS = [
-    css(mixRgb(BASE_SEA_RGB[0], SEA_MIX), 0),
-    css(mixRgb(BASE_SEA_RGB[1], SEA_MIX), 0.55),
-    css(mixRgb(BASE_SEA_RGB[2], SEA_MIX), 0.8),
-    css(mixRgb(BASE_SEA_RGB[3], SEA_MIX), 0.92),
-  ];
-  BODY_STROKE = css([2, 11, 9], 0.6);
-  GLOW_RGB = BASE_GLOW_RGB.map(c => mixRgb(c, GLOW_MIX));
-  DUST_RGB = mixRgb(BASE_DUST_RGB, DUST_MIX);
-
-  STYLE_CRISP = [];
-  STYLE_HALO = [];
-  for (let b = 0; b < BAND_COUNT; b++) {
-    const [r, g, bl] = mixRgb(BAND_RGB[b], BAND_MIX[b]);
-    for (let f = 0; f < FOG_COUNT; f++) {
-      const k = FOG_STEPS[f];
-      STYLE_CRISP.push(`rgba(${r},${g},${bl},${(0.8 * k).toFixed(3)})`);
-      STYLE_HALO.push(`rgba(${r},${g},${bl},${(0.22 * k).toFixed(3)})`);
-    }
-  }
-}
-rebuildStyles();
 
 const QUALITY = [
   { nx: 84, nz: 62 },
@@ -735,25 +556,12 @@ function frame(now) {
 
 // 封面主色 → 海面配色。过渡约 1.4s；关闭画布或用户要求减少动效时直接到位。
 function stepTint(dt) {
-  if (tintT >= 1 || !tintTo) return;
-  tintT = Math.min(1, tintT + dt / 1.4);
-  const e = tintT * tintT * (3 - 2 * tintT);
-  tintCur = {
-    rgb: tintFrom.rgb.map((v, i) => v + (tintTo.rgb[i] - v) * e),
-    k: tintFrom.k + (tintTo.k - tintFrom.k) * e,
-  };
-  rebuildStyles();
-  // 静态天空是整屏重画：过渡期间每三帧重画一次足够，最后一帧必须落到终值
-  if (S.canvas && (tintT >= 1 || (tintStep++ % 3) === 0)) buildSkyLayer();
+  if (advanceTint(dt) && S.canvas) buildSkyLayer();
 }
 
 export function setTint(rgb) {
-  const to = rgb ? { rgb: [...rgb], k: 1 } : { rgb: [...tintCur.rgb], k: 0 };
-  if (tintTo && tintTo.k === to.k && tintTo.rgb.every((v, i) => v === to.rgb[i])) return;
-  tintFrom = { rgb: [...tintCur.rgb], k: tintCur.k };
-  tintTo = to;
-  tintT = 0;
-  tintStep = 0;
+  if (!startTint(rgb)) return;
+  // 画布没开或用户要求减少动效时直接到位，不跑过渡
   if (!S.enabled || reducedMotion.matches) stepTint(Infinity);
 }
 
@@ -762,7 +570,8 @@ export function setEnabled(on) {
   S.enabled = on;
   if (on) {
     ensureDom();
-    rebuildStyles();
+    // 配色由 ambient-style.js 始终保持最新（混色过渡结束就会重建），
+    // 这里只需要按当前配色重画静态天空，并把还在路上的混色过渡推到位
     buildSkyLayer();
     stepTint(Infinity);
     S.canvas.hidden = false;
@@ -815,6 +624,6 @@ export function debugState() {
     avgFrameMs: S.fps.avg,
     jsMs: Math.round(S.jsMs * 100) / 100,
     lowPower,
-    tint: { k: Math.round(tintCur.k * 100) / 100, rgb: tintCur.rgb.map(Math.round) },
+    tint: tintInfo(),
   };
 }

@@ -73,7 +73,7 @@ MP3（含 ID3v1 / v2.2 / v2.3 / v2.4）、FLAC、M4A / AAC（MP4）、OGG（Vorb
 | `js/views-query.js` | 搜索 / 排序 / 聚合与搜索框 |
 | `js/views-settings.js` | 设置页 |
 | `js/np.js` / `playbar.js` / `np-queue.js` / `np-shared.js` | 全屏「正在播放」/ 播放条 / 队列抽屉 / 三者共用的 DOM 引用 |
-| `js/ambient.js` | 液态玻璃的程序化海面（噪声高度场 + 线框 + 音频驱动） |
+| `js/ambient.js` / `ambient-noise.js` / `ambient-style.js` | 程序化海面：绘制与主循环 / 噪声高度场（纯函数）/ 配色与封面混色 |
 | `js/tint.js` / `motion.js` / `pb-spectrum.js` | 封面染色 / 界面动效 / 播放条频谱 |
 | `css/base|layout|views|player|overlays|responsive.css` | 按 基础与主题 / 布局 / 视图 / 播放器 / 浮层 / 响应式 拆分 |
 
