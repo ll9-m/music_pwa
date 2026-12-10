@@ -4,13 +4,13 @@
 // 这里只产出颜色字符串与混色过渡状态，绘制在 ambient.js。
 // 导出的是读绑定（rebuildStyles 在本模块内重写），导入方只读。
 
-export const BAND_RGB = [
+const BAND_RGB = [
   [12, 66, 54],
   [26, 122, 100],
   [66, 214, 166],
   [196, 246, 255],
 ];
-export const FOG_STEPS = [1, 0.44, 0.17];
+const FOG_STEPS = [1, 0.44, 0.17];
 export const BAND_COUNT = BAND_RGB.length;
 export const FOG_COUNT = FOG_STEPS.length;
 

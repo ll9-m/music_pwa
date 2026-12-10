@@ -1,6 +1,6 @@
 // 跨设备备份格式：只保存用户数据，不保存音频与文件句柄。
 // main（桌面 FSA）和 Android（手机多文件）共用这一套 schema。
-export const BACKUP_APP = 'local-music-pwa';
+const BACKUP_APP = 'local-music-pwa';
 export const BACKUP_SCHEMA = 2;
 
 function norm(s) {

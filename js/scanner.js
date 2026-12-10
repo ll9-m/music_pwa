@@ -15,7 +15,7 @@ async function parseMeta(file, opts) {
   return _parseTrackMeta(file, opts);
 }
 
-export const AUDIO_EXTS = new Set(['mp3', 'flac', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'wav', 'webm']);
+const AUDIO_EXTS = new Set(['mp3', 'flac', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'wav', 'webm']);
 const SKIP_DIRS = new Set(['system volume information', '$recycle.bin', 'recycled', 'lost.dir', 'node_modules']);
 // 曲目状态的存放前缀：曲库被换源或清空后，喜欢与播放统计从 kv 里恢复
 const STATE_PREFIX = 'trkstate:';
@@ -42,8 +42,8 @@ const baseOf = (name) => {
   const i = name.lastIndexOf('.');
   return i >= 0 ? name.slice(0, i) : name;
 };
-export const isAudio = (name) => AUDIO_EXTS.has(extOf(name));
-export const albumKeyOf = (t) => `${(t.albumArtist || t.artist || '').toLowerCase().trim()}::${(t.album || '').toLowerCase().trim()}`;
+const isAudio = (name) => AUDIO_EXTS.has(extOf(name));
+const albumKeyOf = (t) => `${(t.albumArtist || t.artist || '').toLowerCase().trim()}::${(t.album || '').toLowerCase().trim()}`;
 
 function updateName() {
   state.name = state.roots.map(r => r.name).join('、');

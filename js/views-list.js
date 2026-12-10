@@ -131,7 +131,6 @@ const selSet = new Set();   // 已选 rel
 let selCtx = {};            // 当前列表上下文（播放列表详情里有 playlistId）
 
 export function setListContext(rels) { listContext = rels; }
-export function getListContext() { return listContext; }
 
 /* ---------------- 曲目行 ---------------- */
 

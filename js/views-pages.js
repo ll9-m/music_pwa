@@ -30,7 +30,7 @@ export function initPages(hooks) {
 
 /* ---------------- 页面共用的小工具 ---------------- */
 
-export function emptyList(msg) {
+function emptyList(msg) {
   const d = document.createElement('div');
   d.className = 'empty';
   d.innerHTML = `${icon('music')}<b>${esc(msg)}</b>`;
@@ -51,7 +51,7 @@ function reconnectBanner() {
   return d;
 }
 
-export function emptySource() {
+function emptySource() {
   const supports = 'showDirectoryPicker' in window;
   const d = document.createElement('div');
   d.className = 'empty card';
@@ -65,7 +65,7 @@ export function emptySource() {
 
 // 上次授权的文件夹还在、只是权限过期（浏览器重启后 FSA 授权默认会话级有效）：
 // 提供一键重连恢复原句柄，而不是误导性的「重新选择文件夹」
-export function reconnectSource() {
+function reconnectSource() {
   const n = scanner.pendingRootCount();
   const d = document.createElement('div');
   d.className = 'empty card';
