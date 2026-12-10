@@ -99,8 +99,8 @@ const CHECKS = [
     test: (s) => /c\.pl \? `<button class="icon-btn small pl-more/.test(s),
   },
   {
-    id: 'D19', file: 'js/np.js', desc: '队列定位只滚动抽屉自身（不再连带滚动主页面）',
-    test: (s) => !/\.scrollIntoView\(/.test(s),
+    id: 'D19', file: 'js/np-queue.js', desc: '队列定位只滚动抽屉自身（不再连带滚动主页面）',
+    test: (s) => !/\.scrollIntoView\(/.test(s) && /list\.scrollTop = Math\.max\(0, cur\.offsetTop/.test(s),
   },
   {
     id: 'D20', file: 'js/scanner.js', desc: '并发扫描返回 skipped，界面提示不再误导',
@@ -111,8 +111,8 @@ const CHECKS = [
     test: (s) => /failedAt/.test(s) && /ctx = null/.test(s),
   },
   {
-    id: 'D25', file: 'js/np.js', desc: '拖动标志按滑块独立跟踪并能复位（进度条不会永久冻结）',
-    test: (s) => /seekDragging/.test(s) && /pointercancel/.test(s),
+    id: 'D25', file: 'js/np-shared.js', desc: '拖动标志按滑块独立跟踪并能复位（进度条不会永久冻结）',
+    test: (s) => /seekDragging/.test(s) && /pointercancel/.test(s) && /pointerup/.test(s) && /'blur'/.test(s),
   },
   {
     id: 'D27', file: 'js/scanner.js', desc: '曲目被移除前先保存喜欢与播放统计（换源/清库不丢状态）',
@@ -283,7 +283,7 @@ const CHECKS = [
   {
     id: 'B3', file: 'js/views-settings.js', desc: '设置页提供播放条频谱开关，且版本文案已更新',
     test: (s) => /id="swBarSpec"/.test(s) && /setPref\('barSpectrumOn'/.test(s) && /pbSpectrum\.sync\(\)/.test(s)
-      && /APP_VERSION = '1\.2\.3'/.test(read('js/views.js')),
+      && /APP_VERSION = '1\.2\.4'/.test(read('js/views.js')),
   },
 ];
 

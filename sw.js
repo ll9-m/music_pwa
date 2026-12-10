@@ -1,6 +1,7 @@
 // Service Worker：预缓存应用外壳，离线可用（音乐文件本身通过 File System Access 读取，不走网络）
 // 缓存版本号：改动任何被缓存的资源后必须 +1，否则用户会继续用旧缓存
 // 版本历史（只留最近几条，完整记录见 git log）：
+//   v36 播放条 / 队列抽屉 / 全屏页拆成独立模块
 //   v35 视图层拆成外壳 / 状态 / 列表 / 页面四个模块
 //   v34 搜索/排序/聚合与分块列表拆成独立模块
 //   v33 设置页拆成独立模块 js/views-settings.js
@@ -11,7 +12,7 @@
 //   v28 壁纸播放：切换方式（播完/定时）与填充方式（不放大/完整/铺满）
 //   v27 壁纸背景：液态玻璃主题可改用本地壁纸文件夹的图片/视频当背景
 //   v26 质量整改：元数据解析修正、扫描授权超时、状态一致性、渲染性能与代码精简
-const CACHE = 'local-music-pwa-v35';
+const CACHE = 'local-music-pwa-v36';
 const PREFIX = 'local-music-pwa-';   // 只清理本应用的缓存：同域可能还有别的站点
 const ASSETS = [
   './',
@@ -35,6 +36,9 @@ const ASSETS = [
   './js/lyrics.js',
   './js/views.js',
   './js/np.js',
+  './js/np-shared.js',
+  './js/np-queue.js',
+  './js/playbar.js',
   './js/wallpaper.js',
   './js/wallpaper-lib.js',
   './js/tint.js',

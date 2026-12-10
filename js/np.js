@@ -1,19 +1,21 @@
-// 底部播放条 / 正在播放全屏 / 队列面板 / 歌词 / 频谱
+// 全屏「正在播放」页：封面与氛围光、逐行卡拉 OK 歌词、频谱
+//
+// 播放条在 playbar.js、队列抽屉在 np-queue.js、共享的 DOM 引用在 np-shared.js。
+// 这个文件只管全屏页本身，并把三块的更新函数接到 player 的事件上。
 import { prefs, setPref } from './prefs.js';
-import { icon, esc, fmtTime, toast, paintRange, gradFor } from './ui.js';
+import { icon, fmtTime, toast, paintRange, gradFor } from './ui.js';
 import * as player from './player.js';
 import * as scanner from './scanner.js';
 import * as art from './art.js';
 import * as eq from './eq.js';
 import { parseLyrics, activeLine } from './lyrics.js';
 import * as views from './views.js';
+import { els, R, seekDragging, bindSeek, bindVol } from './np-shared.js';
+import { initPlaybar, updatePlaybar, updateBarState, updateBarVolume, updateBarTime } from './playbar.js';
+import { buildQueue, updateQueue, toggleQueue, isQueueOpen } from './np-queue.js';
 
-let els = {};        // 容器元素
-let R = {};          // 缓存的 DOM 引用（避免每帧 querySelector）
-// 正在拖动的进度条：每条滑块独立跟踪。
-// 以前是一个共享标志且只在 change 里复位 —— 指针在元素外松开或被取消时
-// 标志会永远为 true，进度条与时间显示就再也不动了。
-const seekDragging = new WeakSet();
+export { toggleQueue, isQueueOpen };
+
 let lrc = [], lrcActive = -1, lrcLines = [];
 let lrcRel = '';                 // 当前已渲染歌词对应的曲目
 const lrcCache = new Map();      // rel -> 解析好的歌词行（同一首歌不重复读文件）
@@ -22,16 +24,12 @@ let scrollRaf = 0;     // 歌词自定义缓动滚动
 let vizRaf = 0;
 let vizAccent = '';
 let tint = null;
-let queueOpen = false;
-
-// 队列面板最多渲染的行数（避免上千首时一次性建 DOM）
-const QUEUE_WINDOW = 120;
 
 export function init() {
-  buildPlaybar();
+  initPlaybar({ openNP, toggleLyrics });
   buildNP();
+  cacheNPRefs();
   buildQueue();
-  cacheRefs();
 
   player.on('track', () => { updateTrack(); updateQueue(); loadLyrics(); });
   player.on('state', () => { updateState(); updateVizLoop(); });
@@ -46,161 +44,20 @@ export function init() {
   updateTime();
 }
 
-function cacheRefs() {
-  const bar = els.bar, np = els.np;
-  R = {
-    barProgress: bar.querySelector('.progress'),
-    barThumbSlot: bar.querySelector('.thumb-slot'),
-    barT1: bar.querySelector('.t1'),
-    barT2: bar.querySelector('.t2'),
-    barLike: bar.querySelector('.m-like'),
-    barPlay: bar.querySelector('.c-play'),
-    barShuffle: bar.querySelector('.c-shuffle'),
-    barRepeat: bar.querySelector('.c-repeat'),
-    barMute: bar.querySelector('.c-mute'),
-    barSeek: bar.querySelector('#pbSeek'),
-    barVol: bar.querySelector('#pbVol'),
-    barTCur: bar.querySelector('.t-cur'),
-    barTDur: bar.querySelector('.t-dur'),
-    npTitle: np.querySelector('.np-title'),
-    npArtist: np.querySelector('.np-artist'),
-    npAlbum: np.querySelector('.np-album'),
-    npPlay: np.querySelector('.c-play'),
-    npShuffle: np.querySelector('.c-shuffle'),
-    npRepeat: np.querySelector('.c-repeat'),
-    npMute: np.querySelector('.c-mute'),
-    npSeek: np.querySelector('#seek'),
-    npVol: np.querySelector('#vol'),
-    npTCur: np.querySelector('#tCur'),
-    npTDur: np.querySelector('#tDur'),
-    npLyrics: np.querySelector('.np-lyrics'),
-  };
-}
-
-
-// ---------- 底部播放条 ----------
-function buildPlaybar() {
-  const m = document.getElementById('playbar');
-  m.innerHTML = `
-    <div class="progress"></div>
-    <div class="pb-left">
-      <div class="thumb-slot"></div>
-      <div class="meta"><div class="t1">未在播放</div><div class="t2">选择一首歌曲开始</div></div>
-      <button class="icon-btn small m-like" aria-label="喜欢">${icon('heart')}</button>
-    </div>
-    <div class="pb-center">
-      <div class="pb-buttons">
-        <button class="icon-btn small c-shuffle" aria-label="随机播放" title="随机播放 (S)">${icon('shuffle')}</button>
-        <button class="icon-btn c-prev" aria-label="上一首">${icon('prev')}</button>
-        <button class="icon-btn play-btn c-play" aria-label="播放/暂停">${icon('play')}</button>
-        <button class="icon-btn c-next" aria-label="下一首">${icon('next')}</button>
-        <span style="position:relative;display:inline-grid">
-          <button class="icon-btn small c-repeat" aria-label="循环模式" title="循环模式 (R)">${icon('repeat')}</button>
-          <span class="repeat-badge" hidden>1</span>
-        </span>
-      </div>
-      <div class="pb-seek">
-        <time class="t-cur">0:00</time>
-        <input type="range" class="seek" id="pbSeek" min="0" max="1000" value="0" step="1">
-        <time class="t-dur">0:00</time>
-      </div>
-    </div>
-    <div class="pb-right">
-      <button class="icon-btn small c-lyrics" aria-label="歌词">${icon('lyrics')}</button>
-      <button class="icon-btn small c-queue" aria-label="播放队列">${icon('queue')}</button>
-      <div class="vol">
-        <button class="icon-btn small c-mute" aria-label="静音">${icon('volume')}</button>
-        <input type="range" id="pbVol" min="0" max="100" value="90">
-      </div>
-      <button class="icon-btn small c-expand" aria-label="正在播放">${icon('expand')}</button>
-    </div>
-    <div class="pb-mobile-ctl">
-      <button class="icon-btn c-play" aria-label="播放/暂停">${icon('play')}</button>
-      <button class="icon-btn c-next" aria-label="下一首">${icon('next')}</button>
-    </div>`;
-
-  const on = (sel, fn) => m.querySelectorAll(sel).forEach(b => b.addEventListener('click', fn));
-  m.querySelector('.meta').addEventListener('click', () => openNP());
-  m.querySelector('.thumb-slot').addEventListener('click', () => openNP());
-  on('.c-play', () => player.toggle());
-  on('.c-next', () => player.next());
-  on('.c-expand', () => openNP());
-  m.querySelector('.c-prev').addEventListener('click', () => player.prev());
-  m.querySelector('.m-like').addEventListener('click', () => { const t = player.getCurrent(); if (t) views.toggleLike(t); });
-  m.querySelector('.c-shuffle').addEventListener('click', () => {
-    const on2 = player.toggleShuffle();
-    toast(on2 ? '随机播放：开' : '随机播放：关');
-  });
-  m.querySelector('.c-repeat').addEventListener('click', () => {
-    const m2 = player.cycleRepeat();
-    toast(m2 === 'all' ? '列表循环' : m2 === 'one' ? '单曲循环' : '不循环');
-  });
-  m.querySelector('.c-mute').addEventListener('click', () => player.toggleMute());
-  m.querySelector('.c-queue').addEventListener('click', () => toggleQueue());
-  m.querySelector('.c-lyrics').addEventListener('click', () => toggleLyrics());
-
-  bindSeek(m.querySelector('#pbSeek'));
-  bindVol(m.querySelector('#pbVol'));
-  els.bar = m;
-}
-
-function bindSeek(input) {
-  const end = () => seekDragging.delete(input);
-  input.addEventListener('input', () => { seekDragging.add(input); paintRange(input); });
-  input.addEventListener('change', () => {
-    player.seek((Number(input.value) / 1000) * player.duration());
-    end();
-  });
-  input.addEventListener('pointerdown', () => { seekDragging.add(input); });
-  input.addEventListener('pointerup', end);
-  input.addEventListener('pointercancel', end);
-  input.addEventListener('blur', end);
-}
-function bindVol(input) {
-  input.addEventListener('input', () => { player.setVolume(Number(input.value) / 100); paintRange(input); });
-}
-
-function toggleLyrics() {
-  const on = !els.np.classList.contains('lyrics-on');
-  setPref('lyricsOn', on);
-  els.np.classList.toggle('lyrics-on', on);
-  document.querySelectorAll('.c-lyrics').forEach(b => b.classList.toggle('active', on));
-  updateVizLoop();
-  if (on) loadLyrics();
-}
-
-function updatePlaybar() {
-  const t = player.getCurrent();
-  const slot = R.barThumbSlot;
-  if (t) {
-    R.barT1.textContent = t.title || t.name;
-    R.barT2.textContent = t.artist || '';
-    R.barLike.classList.toggle('liked', !!t.liked);
-    const svg = R.barLike.querySelector('svg');
-    if (svg) svg.style.fill = t.liked ? 'currentColor' : 'none';
-    if (!slot.firstChild || slot.firstChild.dataset?.key !== t.albumKey) {
-      const ph = document.createElement('div');
-      ph.className = 'thumb ph';
-      ph.style.background = gradFor(t.albumKey);
-      ph.dataset.key = t.albumKey;
-      ph.innerHTML = icon('note');
-      slot.replaceChildren(ph);
-      art.getArt(t.albumKey, t.rel).then(r => {
-        if (r && slot.contains(ph)) {
-          const img = document.createElement('img');
-          img.className = 'thumb';
-          img.dataset.key = t.albumKey;
-          img.src = r.url;
-          img.alt = '';
-          ph.replaceWith(img);
-        }
-      });
-    }
-  } else {
-    R.barT1.textContent = '未在播放';
-    R.barT2.textContent = '选择一首歌曲开始';
-    slot.replaceChildren();
-  }
+function cacheNPRefs() {
+  const np = els.np;
+  R.npTitle = np.querySelector('.np-title');
+  R.npArtist = np.querySelector('.np-artist');
+  R.npAlbum = np.querySelector('.np-album');
+  R.npPlay = np.querySelector('.c-play');
+  R.npShuffle = np.querySelector('.c-shuffle');
+  R.npRepeat = np.querySelector('.c-repeat');
+  R.npMute = np.querySelector('.c-mute');
+  R.npSeek = np.querySelector('#seek');
+  R.npVol = np.querySelector('#vol');
+  R.npTCur = np.querySelector('#tCur');
+  R.npTDur = np.querySelector('#tDur');
+  R.npLyrics = np.querySelector('.np-lyrics');
 }
 
 // ---------- 正在播放 ----------
@@ -316,7 +173,7 @@ export function closeNP() {
   els.np.classList.remove('open');
   document.body.classList.remove('np-open');
   document.body.style.overflow = '';
-  if (queueOpen) toggleQueue(false);
+  if (isQueueOpen()) toggleQueue(false);
   updateVizLoop();
   if (lrcRaf) { cancelAnimationFrame(lrcRaf); lrcRaf = 0; }
   cancelScroll();
@@ -330,6 +187,15 @@ export const isNPOpen = () => els.np.classList.contains('open');
 function applyTint() {
   document.getElementById('npArtGlow').style.background = tint || 'var(--accent-weak)';
   els.np.querySelector('.np-bg').style.setProperty('--np-tint', tint || 'transparent');
+}
+
+function toggleLyrics() {
+  const on = !els.np.classList.contains('lyrics-on');
+  setPref('lyricsOn', on);
+  els.np.classList.toggle('lyrics-on', on);
+  document.querySelectorAll('.c-lyrics').forEach(b => b.classList.toggle('active', on));
+  updateVizLoop();
+  if (on) loadLyrics();
 }
 
 function updateTrack() {
@@ -363,35 +229,22 @@ function updateTrack() {
 }
 
 function updateState() {
-  const playing = player.isPlaying();
-  const playIcon = icon(playing ? 'pause' : 'play');
-  const shuffleOn = player.isShuffleOn();
   const rm = player.repeatMode();
-
-  els.bar.classList.toggle('hidden', !player.getCurrent() && !player.getQueue().length);
-  for (const b of els.bar.querySelectorAll('.c-play')) b.innerHTML = playIcon;
-  R.npPlay.innerHTML = playIcon;
-
-  R.barShuffle.classList.toggle('active', shuffleOn);
-  R.npShuffle.classList.toggle('active', shuffleOn);
-  R.barRepeat.classList.toggle('active', rm !== 'off');
+  updateBarState();
+  R.npPlay.innerHTML = icon(player.isPlaying() ? 'pause' : 'play');
+  R.npShuffle.classList.toggle('active', player.isShuffleOn());
   R.npRepeat.classList.toggle('active', rm !== 'off');
-
-  for (const wrap of [els.bar, els.np]) {
-    const badge = wrap.querySelector('.repeat-badge');
-    if (badge) { badge.hidden = rm !== 'one'; badge.textContent = '1'; }
-  }
+  const badge = els.np.querySelector('.repeat-badge');
+  if (badge) { badge.hidden = rm !== 'one'; badge.textContent = '1'; }
   updateVizLoop();
 }
 
 function updateVolume() {
   const p = prefs();
-  const v = Math.round(p.volume * 100);
-  R.barVol.value = v; paintRange(R.barVol);
-  R.npVol.value = v; paintRange(R.npVol);
-  const ic = icon(p.muted || p.volume === 0 ? 'mute' : 'volume');
-  R.barMute.innerHTML = ic;
-  R.npMute.innerHTML = ic;
+  updateBarVolume(p);
+  R.npVol.value = Math.round(p.volume * 100);
+  paintRange(R.npVol);
+  R.npMute.innerHTML = icon(p.muted || p.volume === 0 ? 'mute' : 'volume');
 }
 
 let lastSeekUpdate = 0;
@@ -401,29 +254,26 @@ function updateTime(force = false) {
   const now = performance.now();
   const npOpen = isNPOpen();
 
-  const barDrag = seekDragging.has(R.barSeek);
-  const npDrag = seekDragging.has(R.npSeek);
-  if (dur > 0) {
-    const v = Math.round((cur / dur) * 1000);
-    if (!barDrag && R.barSeek.value !== String(v)) {
-      R.barSeek.value = v;
-      paintRange(R.barSeek);
-    }
-    if (npOpen && !npDrag && R.npSeek.value !== String(v)) {
-      R.npSeek.value = v;
-      paintRange(R.npSeek);
-    }
-  }
-  if (!barDrag) R.barProgress.style.width = dur > 0 ? `${(cur / dur) * 100}%` : '0%';
+  // 时间文本与歌词按 250ms 节流；进度条本身每帧都要跟上
+  const throttle = force || now - lastSeekUpdate > 250;
+  if (throttle) lastSeekUpdate = now;
+  updateBarTime(cur, dur, throttle);
 
-  if (force || now - lastSeekUpdate > 250) {
-    lastSeekUpdate = now;
-    R.barTCur.textContent = fmtTime(cur);
-    R.barTDur.textContent = fmtTime(dur);
-    if (npOpen) {
+  if (npOpen) {
+    const npDrag = seekDragging.has(R.npSeek);
+    if (dur > 0) {
+      const v = Math.round((cur / dur) * 1000);
+      if (!npDrag && R.npSeek.value !== String(v)) {
+        R.npSeek.value = v;
+        paintRange(R.npSeek);
+      }
+    }
+    if (throttle) {
       R.npTCur.textContent = fmtTime(cur);
       R.npTDur.textContent = fmtTime(dur);
     }
+  }
+  if (throttle) {
     syncLyrics(cur);
     ensureLrcLoop();
   }
@@ -608,98 +458,3 @@ function updateVizLoop() {
   };
   vizRaf = requestAnimationFrame(loop);
 }
-
-// ---------- 队列面板 ----------
-function buildQueue() {
-  const q = document.createElement('div');
-  q.className = 'queue-drawer';
-  q.id = 'queueDrawer';
-  q.innerHTML = `
-    <div class="q-head">
-      <b>播放队列 <span id="qCount"></span></b>
-      <button class="icon-btn small q-dj ${prefs().autoDJ ? 'active' : ''}" aria-label="播完自动接歌" title="播完自动接歌">${icon('infinity')}</button>
-      <button class="icon-btn small q-clear" aria-label="清空待播" title="清空待播">${icon('trash')}</button>
-      <button class="icon-btn small q-close" aria-label="关闭">${icon('x')}</button>
-    </div>
-    <div class="q-list"></div>`;
-  document.body.appendChild(q);
-  els.queue = q;
-  q.querySelector('.q-close').addEventListener('click', () => toggleQueue(false));
-  q.querySelector('.q-clear').addEventListener('click', () => { player.clearUpcoming(); toast('已清空待播'); });
-  q.querySelector('.q-dj').addEventListener('click', (e) => {
-    const on = !prefs().autoDJ;
-    setPref('autoDJ', on);
-    e.currentTarget.classList.toggle('active', on);
-    toast(on ? '队列播完自动接歌：开' : '队列播完自动接歌：关');
-  });
-}
-
-// 只渲染当前位置附近的窗口，避免长队列（随机播放全部）把内存与 DOM 撑爆
-function updateQueue() {
-  if (!els.queue) return;
-  if (!queueOpen) return;
-  const q = player.getQueue();
-  const pos = player.getPos();
-  els.queue.querySelector('#qCount').textContent = `${q.length ? pos + 1 : 0} / ${q.length}`;
-  const list = els.queue.querySelector('.q-list');
-  list.replaceChildren();
-
-  const start = Math.max(0, Math.min(pos - 10, Math.max(0, q.length - QUEUE_WINDOW)));
-  const end = Math.min(q.length, start + QUEUE_WINDOW);
-  const frag = document.createDocumentFragment();
-  for (let i = start; i < end; i++) {
-    frag.appendChild(queueRow(q[i], i, pos));
-  }
-  if (end < q.length) {
-    const more = document.createElement('div');
-    more.className = 'q-skipped';
-    more.textContent = `… 还有 ${q.length - end} 首未显示`;
-    frag.appendChild(more);
-  }
-  list.appendChild(frag);
-  const cur = list.querySelector('.q-now');
-  if (cur) {
-    // 不用 scrollIntoView：它会连带滚动所有可滚动祖先（主页面也一起跳）
-    list.scrollTop = Math.max(0, cur.offsetTop - (list.clientHeight - cur.offsetHeight) / 2);
-  }
-}
-
-function queueRow(rel, i, pos) {
-  const t = views.trackByRel(rel);
-  const row = document.createElement('div');
-  if (i === pos) {
-    row.className = 'q-now';
-    row.innerHTML = `<span class="eq-anim"><i></i><i></i><i></i></span>
-      <div class="main" style="flex:1;min-width:0"><div class="t1">${esc(t ? t.title || t.name : rel)}</div><div class="t2" style="font-size:11.5px;color:var(--text3)">${esc(t ? t.artist || '' : '')} · 正在播放</div></div>`;
-    return row;
-  }
-  row.className = 'q-row';
-  row.draggable = true;
-  row.innerHTML = `<span class="idx">${i + 1}</span>
-    <div class="main"><div class="t1">${esc(t ? t.title || t.name : rel)}</div><div class="t2">${esc(t ? t.artist || '' : '')}</div></div>
-    <span class="q-grab">${icon('grab')}</span>
-    <button class="icon-btn small q-rm" aria-label="移除">${icon('x')}</button>`;
-  row.addEventListener('click', (e) => {
-    if (e.target.closest('.q-rm')) { player.removeFromQueue(i); return; }
-    player.jumpTo(i);
-  });
-  row.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', String(i)); row.classList.add('dragging'); });
-  row.addEventListener('dragend', () => { row.classList.remove('dragging'); });
-  row.addEventListener('dragover', (e) => { e.preventDefault(); row.classList.add('drag-over'); });
-  row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
-  row.addEventListener('drop', (e) => {
-    e.preventDefault();
-    row.classList.remove('drag-over');
-    const from = Number(e.dataTransfer.getData('text/plain'));
-    if (!isNaN(from)) player.moveInQueue(from, i);
-  });
-  return row;
-}
-
-export function toggleQueue(force) {
-  queueOpen = force != null ? force : !queueOpen;
-  els.queue.classList.toggle('open', queueOpen);
-  if (queueOpen) updateQueue();
-}
-
-export function isQueueOpen() { return queueOpen; }
