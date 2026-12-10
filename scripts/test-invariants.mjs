@@ -286,6 +286,15 @@ const CHECKS = [
       && /export function applyPrefs/.test(read('js/ambient.js')) && /ambientLowPower: false/.test(read('js/prefs.js')),
   },
   {
+    // 普通文件夹里的网页也要认：以前只有带 project.json 的壁纸引擎条目才认 HTML
+    id: 'W3', file: 'js/wallpaper.js', desc: '扫描普通目录时把 index.html / 任意 .html 当成网页壁纸',
+    test: (s) => /pickWeb\(/.test(s) && /entry: web/.test(s),
+  },
+  {
+    id: 'W4', file: 'js/wallpaper.js', desc: '切走之后停掉上一张的视频 / 网页壁纸（不留在后台解码和出声）',
+    test: (s) => /cur\.querySelectorAll\(.iframe.\)/.test(s) && /v\.pause\(\)/.test(s),
+  },
+  {
     // 短视频在定时模式里播完就冻在最后一帧：必须 loop 播到切换时刻
     id: 'W1', file: 'js/wallpaper.js', desc: '定时切换模式下短视频循环播放（否则会冻在最后一帧）',
     test: (s) => /v\.loop = prefs\(\)\.wallpaperSwitch === 'timer'/.test(s),
@@ -311,7 +320,7 @@ const CHECKS = [
   {
     id: 'B3', file: 'js/views-settings.js', desc: '设置页提供播放条频谱开关，且版本文案已更新',
     test: (s) => /id="swBarSpec"/.test(s) && /setPref\('barSpectrumOn'/.test(s) && /pbSpectrum\.sync\(\)/.test(s)
-      && /APP_VERSION = '1\.2\.9'/.test(read('js/views.js')),
+      && /APP_VERSION = '1\.3\.0'/.test(read('js/views.js')),
   },
 ];
 
@@ -324,7 +333,7 @@ const ENFORCED = new Set([
   'V4', 'V6',
   'K3', 'CACHE',
   'WP1', 'WP2', 'WP3', 'WP4', 'WP5', 'WP6', 'WP7',
-  'T1', 'T2', 'T3', 'T4', 'C1', 'E1', 'W1', 'W2', 'P1',
+  'T1', 'T2', 'T3', 'T4', 'C1', 'E1', 'W1', 'W2', 'W3', 'W4', 'P1',
   'SC1', 'M1', 'M2', 'M3', 'B1', 'B2', 'B3',
 ]);
 

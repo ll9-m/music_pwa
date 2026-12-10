@@ -69,6 +69,15 @@ export function pickAll(names) {
   return [...vids, ...imgs].map((name) => ({ name, kind: mediaKind(name), title: '' }));
 }
 
+/**
+ * 普通目录里用哪个网页当壁纸：优先 index.html，否则目录里第一个 .html。
+ * 没有返回 null。
+ */
+export function pickWeb(names) {
+  const list = Array.isArray(names) ? names : [];
+  return list.find((n) => /^index\.html?$/i.test(n)) || list.find((n) => HTML_RE.test(n)) || null;
+}
+
 /** 按标题排序：中文按拼音、数字按数值大小（壁纸 ID 是一串大数字） */
 export function sortItems(items) {
   const coll = new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: 'base' });

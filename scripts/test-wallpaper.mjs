@@ -3,7 +3,7 @@
 // 为什么要测：壁纸目录的两种形态（Steam 壁纸引擎的 project.json 条目、
 // 普通图片文件夹）挑文件的规则很容易改错，而挑错的后果是
 // "壁纸全没了"或"放了张预览图当动态壁纸"——都很难靠肉眼发现。
-import { chooseMedia, pickAll, mediaKind, sortItems, switchDelayMs } from '../js/wallpaper-lib.js';
+import { chooseMedia, pickAll, pickWeb, mediaKind, sortItems, switchDelayMs } from '../js/wallpaper-lib.js';
 
 let fail = 0;
 const check = (name, cond) => { console.log((cond ? '✓' : '✗') + ' ' + name); if (!cond) fail++; };
@@ -82,6 +82,12 @@ check('pickAll 视频排在前面', all[0].name === 'clip.mp4');
 check('pickAll 图片按原序', all[1].name === 'a.jpg' && all[2].name === 'b.png');
 check('pickAll 空数组', pickAll([]).length === 0);
 check('pickAll 非数组入参不炸', pickAll(null).length === 0);
+
+// ---------- 普通目录里的网页壁纸 ----------
+check('普通目录优先取 index.html', pickWeb(['a.png', 'index.html', 'other.html']) === 'index.html');
+check('没有 index.html 时取第一个 html', pickWeb(['a.png', 'page.htm']) === 'page.htm');
+check('没有网页返回 null', pickWeb(['a.png', 'clip.mp4']) === null);
+check('pickWeb 非数组入参不炸', pickWeb(null) === null);
 
 // ---------- 4. 排序 ----------
 const sorted = sortItems([

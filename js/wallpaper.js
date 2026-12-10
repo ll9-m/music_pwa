@@ -15,7 +15,7 @@ import * as db from './db.js';
 import { prefs, setPref } from './prefs.js';
 import { toast } from './ui.js';
 import * as ambient from './ambient.js';
-import { chooseMedia, pickAll, sortItems, mediaKind, switchDelayMs } from './wallpaper-lib.js';
+import { chooseMedia, pickAll, pickWeb, sortItems, mediaKind, switchDelayMs } from './wallpaper-lib.js';
 
 const HANDLE_KEY = 'wallpaperDir';
 const MAX_ITEMS = 400;   // 再多 blob 引用太多没必要
@@ -106,6 +106,17 @@ async function scanDir(dir) {
       const fh = files.find((e) => e.name === it.name);
       if (fh) await addItem(files, fh, it.kind, it.title);
       if (state.items.length >= MAX_ITEMS) return;
+    }
+    // 普通目录里的网页也能当壁纸：index.html（或第一个 .html）交给 iframe 播放。
+    // 壁纸引擎条目在上面就 return 了，这条只对「自己丢进来的网页」生效。
+    const web = pickWeb(files.map((e) => e.name));
+    if (web) {
+      if (webSupported()) {
+        const title = web.replace(/\.html?$/i, '') || rel || '网页壁纸';
+        state.items.push({ title, kind: 'web', rel, entry: web });
+      } else {
+        state.skipped++;   // 没有安全上下文 / Service Worker 时网页壁纸放不了
+      }
     }
     for (const e of entries) {
       if (e.kind === 'directory') await walk(e, depth + 1, rel ? `${rel}/${e.name}` : e.name);
@@ -210,6 +221,13 @@ function showItem(i) {
     next.classList.add('on');
     cur.classList.remove('on');
     state.front = nextIdx;   // 直接记成「当前可见的那张」，不做翻转推算
+    // 淡出结束后把上一张的媒体停掉：否则视频会在后台继续解码，
+    // 网页壁纸里的音频还会一直响（这一张要等它自己被复用才会被清掉）
+    setTimeout(() => {
+      if (state.token !== token || state.front === frontIdx) return;
+      for (const v of cur.querySelectorAll('video')) { try { v.pause(); } catch { /* 忽略 */ } }
+      for (const f of cur.querySelectorAll('iframe')) { try { f.src = 'about:blank'; } catch { /* 忽略 */ } }
+    }, 1500);
   };
   if (item.kind === 'web') {
     const f = media;
