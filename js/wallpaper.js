@@ -233,11 +233,13 @@ function showItem(i) {
     const v = media;
     v.muted = true;
     v.playsInline = true;
-    v.loop = false;
+    // 定时切换模式下短视频要循环播到点：否则 10 秒的视频在 30 秒间隔里会冻在最后一帧 20 秒。
+    // 「视频播完接着下一个」模式仍然播一遍就切。
+    v.loop = prefs().wallpaperSwitch === 'timer';
     v.preload = 'auto';
     v.addEventListener('canplay', fadeIn, { once: true });
     // 只有「视频播完接着下一个」模式下，播完才推进。
-    // 定时切换模式下视频播完必须不推进——否则两种模式行为一样，用户设的间隔就没意义了。
+    // 定时切换模式下视频播完不能推进——否则两种模式行为一样，用户设的间隔就没意义了。
     v.addEventListener('ended', () => {
       if (prefs().wallpaperSwitch === 'timer') return;
       nextItem();
@@ -270,6 +272,21 @@ export function nextItem() {
     while (state.items.length > 1 && i === state.index);
   } else {
     i = (state.index + 1) % state.items.length;
+  }
+  showItem(i);
+}
+
+/** 手动上一张（顺序 / 随机两种播放顺序都支持） */
+export function prevItem() {
+  clearTimeout(state.timer);
+  state.timer = 0;
+  if (!state.items.length) return;
+  let i;
+  if (prefs().wallpaperMode === 'shuffle') {
+    do { i = Math.floor(Math.random() * state.items.length); }
+    while (state.items.length > 1 && i === state.index);
+  } else {
+    i = (state.index - 1 + state.items.length) % state.items.length;
   }
   showItem(i);
 }
@@ -414,6 +431,7 @@ export function snapshot() {
   return {
     dirName: state.dirName,
     count: state.items.length,
+    index: state.items.length ? state.index : -1,
     skipped: state.skipped,
     scanning: state.scanning,
     needPerm: !!state.pending,

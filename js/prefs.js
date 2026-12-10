@@ -22,17 +22,34 @@ export const DEFAULTS = {
   wallpaperOn: false,        // 用壁纸文件夹里的图片当液态玻璃主题的背景
   wallpaperMode: 'sequence', // sequence | shuffle
   wallpaperInterval: 30,     // 秒（图片停留时长；定时切换模式下所有壁纸都按它算）
-  wallpaperSwitch: 'video-end', // video-end（视频播完再换） | timer（到点就换）
+  wallpaperSwitch: 'timer',  // timer（到点就换；视频短于间隔会循环播到点） | video-end（视频播完再换）
   wallpaperFit: 'blur',      // blur（不放大+模糊填充） | contain（完整显示） | cover（铺满裁切）
 };
+
+// 偏好结构版本：只在迁移时用，不写进 DEFAULTS（避免备份里带一个会过期的值）
+const SCHEMA = 2;
 
 let _prefs = { ...DEFAULTS };
 
 export function loadPrefs() {
+  let stored = {};
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) _prefs = { ...DEFAULTS, ...JSON.parse(raw) };
+    if (raw) stored = JSON.parse(raw) || {};
   } catch { /* 损坏则重置 */ }
+  _prefs = { ...DEFAULTS, ...stored };
+  // v1 → v2：旧默认是「视频播完就切」，短视频会冻在最后一帧；
+  // 改成「定时切换」，短视频循环播到点再换（用户显式选的 timer 不受影响）
+  let migrated = false;
+  if ((Number(stored.schema) || 1) < SCHEMA) {
+    if (_prefs.wallpaperSwitch === 'video-end') _prefs.wallpaperSwitch = 'timer';
+    migrated = true;
+  }
+  _prefs.schema = SCHEMA;
+  // 迁移结果必须落盘：否则每次启动都会把用户后来手动选的「播完再换」再改回定时
+  if (migrated) {
+    try { localStorage.setItem(KEY, JSON.stringify(_prefs)); } catch { /* 存储满时忽略 */ }
+  }
   if (!Array.isArray(_prefs.eqGains) || _prefs.eqGains.length !== 5) _prefs.eqGains = [...DEFAULTS.eqGains];
   return _prefs;
 }

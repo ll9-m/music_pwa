@@ -96,10 +96,10 @@ export function renderSettings(ctx) {
           <button class="btn ghost small" id="btnClearWp" ${wp.hasDir ? '' : 'disabled style="opacity:.5"'}>清除</button>
         </div>
       </div>
-      <div class="set-row"><div class="lab"><b>切换方式</b><span>视频是播完再换，还是到点就换</span></div>
+      <div class="set-row"><div class="lab"><b>切换方式</b><span>定时＝到点就换；视频短于间隔会循环播到点。播完再换＝视频放一遍就切走</span></div>
         <select class="input" id="wpSwitch">
-          <option value="video-end" ${p.wallpaperSwitch !== 'timer' ? 'selected' : ''}>视频播完接着下一个</option>
-          <option value="timer" ${p.wallpaperSwitch === 'timer' ? 'selected' : ''}>定时切换</option>
+          <option value="timer" ${p.wallpaperSwitch !== 'video-end' ? 'selected' : ''}>定时切换</option>
+          <option value="video-end" ${p.wallpaperSwitch === 'video-end' ? 'selected' : ''}>视频播完接着下一个</option>
         </select>
       </div>
       <div class="set-row"><div class="lab"><b>${p.wallpaperSwitch === 'timer' ? '切换间隔' : '图片停留时长'}</b><span>${p.wallpaperSwitch === 'timer' ? '到点就换下一张（视频会从中间截断）' : '视频播完才换；图片按这个时长换'}</span></div>
@@ -117,6 +117,12 @@ export function renderSettings(ctx) {
           <option value="sequence" ${p.wallpaperMode === 'sequence' ? 'selected' : ''}>顺序</option>
           <option value="shuffle" ${p.wallpaperMode === 'shuffle' ? 'selected' : ''}>随机</option>
         </select>
+      </div>
+      <div class="set-row"><div class="lab"><b>手动切换</b><span id="wpNow">${wp.count ? `当前第 ${wp.index + 1} / ${wp.count} 张` : '尚未载入壁纸'}（开启壁纸并切到液态玻璃主题后可见）</span></div>
+        <div style="display:flex;gap:8px">
+          <button class="btn ghost small" id="btnWpPrev" ${wp.count > 1 ? '' : 'disabled style="opacity:.5"'}>上一张</button>
+          <button class="btn ghost small" id="btnWpNext" ${wp.count > 1 ? '' : 'disabled style="opacity:.5"'}>下一张</button>
+        </div>
       </div>
       <div class="set-row"><div class="lab"><span>用 Steam 壁纸引擎时，请选择它的创意工坊目录（如 <code>D:\\steam\\steamapps\\workshop\\content\\431960</code>）；普通图片文件夹也可以。文件只在本地读取，不会上传。</span></div></div>
     </div>
@@ -244,6 +250,14 @@ export function renderSettings(ctx) {
   wrap.querySelector('#wpMode').addEventListener('change', (e) => {
     setPref('wallpaperMode', e.target.value);
     wallpaper.applyPrefs();
+  });
+  wrap.querySelector('#btnWpPrev').addEventListener('click', () => {
+    wallpaper.prevItem();
+    ctx.renderContent();   // 刷新「第 N / M 张」
+  });
+  wrap.querySelector('#btnWpNext').addEventListener('click', () => {
+    wallpaper.nextItem();
+    ctx.renderContent();
   });
   // 文件夹
   wrap.querySelector('#btnPick').addEventListener('click', ctx.pickFolder);
