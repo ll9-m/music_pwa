@@ -4,6 +4,7 @@ const KEY = 'music-pwa-prefs';
 export const DEFAULTS = {
   theme: 'light',            // light | dark | glass
   tintOn: true,              // 播放时用封面主色给界面染色
+  ambientLowPower: false,    // 海面省电模式：最低画质 + DPR 1 + 30fps
   sortKey: 'title',          // title | artist | album | addedAt | playCount | lastPlayed | duration
   sortDir: 'asc',
   lyricsOn: true,

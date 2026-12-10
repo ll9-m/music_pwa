@@ -281,6 +281,11 @@ const CHECKS = [
     },
   },
   {
+    id: 'E1', file: 'js/views-settings.js', desc: '设置页提供海面省电模式开关，且 ambient 暴露 applyPrefs',
+    test: (s) => /id="swAmbientEco"/.test(s) && /setPref\('ambientLowPower'/.test(s) && /ambient\.applyPrefs\(\)/.test(s)
+      && /export function applyPrefs/.test(read('js/ambient.js')) && /ambientLowPower: false/.test(read('js/prefs.js')),
+  },
+  {
     id: 'B1', file: 'sw.js', desc: '播放条频谱的样式与脚本都进入预缓存清单',
     test: (s) => /'\.\/css\/pb-spectrum\.css'/.test(s) && /'\.\/js\/pb-spectrum\.js'/.test(s)
       && /css\/pb-spectrum\.css/.test(read('index.html')),
@@ -292,7 +297,7 @@ const CHECKS = [
   {
     id: 'B3', file: 'js/views-settings.js', desc: '设置页提供播放条频谱开关，且版本文案已更新',
     test: (s) => /id="swBarSpec"/.test(s) && /setPref\('barSpectrumOn'/.test(s) && /pbSpectrum\.sync\(\)/.test(s)
-      && /APP_VERSION = '1\.2\.5'/.test(read('js/views.js')),
+      && /APP_VERSION = '1\.2\.6'/.test(read('js/views.js')),
   },
 ];
 
@@ -305,7 +310,7 @@ const ENFORCED = new Set([
   'V4', 'V6',
   'K3', 'CACHE',
   'WP1', 'WP2', 'WP3', 'WP4', 'WP5', 'WP6', 'WP7',
-  'T1', 'T2', 'T3', 'T4', 'C1',
+  'T1', 'T2', 'T3', 'T4', 'C1', 'E1',
   'SC1', 'M1', 'M2', 'M3', 'B1', 'B2', 'B3',
 ]);
 

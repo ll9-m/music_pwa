@@ -8,6 +8,7 @@
 //   5. 节奏 —— 低频能量抬高浪高、触发涟漪扩散与整体提亮
 // ============================================================
 import { getAnalyser, getBeatAnalyser, ensureGraph } from './eq.js';
+import { prefs } from './prefs.js';
 
 /* ---------------- 1. 三维单纯形噪声 ---------------- */
 
@@ -211,6 +212,11 @@ const QUALITY = [
   { nx: 142, nz: 104 },
 ];
 
+// 省电模式：锁最低画质档 + DPR 1 + 帧率压到 30fps。
+// 软件光栅化下海面整帧要几十毫秒，弱显卡/核显上自动降档也未必够用，所以给一个手动开关。
+const LOW_POWER_FRAME_MS = 1000 / 30;
+let lowPower = false;
+
 const S = {
   canvas: null,
   veil: null,
@@ -238,6 +244,7 @@ const S = {
   dust: null,
   sky: null, skyCtx: null, glow: null,   // 静态天空与地平线光晕的预渲染
   fps: { avg: 16, acc: 0, frames: 0, calm: 0 },
+  lastDraw: 0,
   jsMs: 0,           // JS 侧每帧耗时（用来判断瓶颈在计算还是光栅化）
 };
 
@@ -333,7 +340,7 @@ function resize() {
   if (!S.canvas) return;
   // 背景是柔和的线框海面：DPR 1.5 在硬件加速下几乎不花钱（实测整帧 6ms），
   // 而无头软件光栅化下才是瓶颈 —— 那里会自动降到最低画质档
-  S.dpr = Math.min(1.5, devicePixelRatio || 1);
+  S.dpr = lowPower ? 1 : Math.min(1.5, devicePixelRatio || 1);
   S.W = Math.max(1, innerWidth);
   S.H = Math.max(1, innerHeight);
   S.canvas.width = Math.floor(S.W * S.dpr);
@@ -672,6 +679,10 @@ function frame(now) {
   if (!S.enabled) { S.raf = 0; return; }
   S.raf = requestAnimationFrame(frame);
 
+  // 省电模式把帧率压到 30fps：中间帧直接跳过，不推进时间（下一帧的 dt 会把间隔算进去）
+  if (lowPower && now - S.lastDraw < LOW_POWER_FRAME_MS - 1) return;
+  S.lastDraw = now;
+
   const raw = (now - S.last) / 1000;
   S.last = now;
   const dt = Math.min(0.05, raw > 0 ? raw : 0.016);
@@ -703,13 +714,15 @@ function frame(now) {
     drawDust(ctx);
     S.jsMs = S.jsMs ? S.jsMs * 0.9 + (performance.now() - t0) * 0.1 : performance.now() - t0;
 
-    // 自适应画质：连续掉帧就降细分，流畅时再升回去
+    // 自适应画质：连续掉帧就降细分，流畅时再升回去（省电模式下锁定最低档，不再升降）
     const fps = S.fps;
     fps.acc += raw; fps.frames++;
     if (fps.acc >= 1) {
       fps.avg = (fps.acc / fps.frames) * 1000;
       fps.acc = 0; fps.frames = 0;
-      if (fps.avg > 26) {
+      if (lowPower) {
+        fps.calm = 0;
+      } else if (fps.avg > 26) {
         fps.calm = 0;
         if (S.qIndex > 0) { S.qIndex--; buildGrid(); }
       } else if (fps.avg < 15) {
@@ -770,8 +783,19 @@ export function setEnabled(on) {
   }
 }
 
+/** 偏好变了（省电开关）后调用：立即生效，不用等下一次重开主题 */
+export function applyPrefs() {
+  const on = !!prefs().ambientLowPower;
+  if (on === lowPower) return;
+  lowPower = on;
+  if (!S.canvas) return;
+  if (on && S.qIndex !== 0) { S.qIndex = 0; buildGrid(); }
+  resize();   // DPR 跟着变，画布尺寸要重算
+}
+
 export function syncTheme() {
   const glass = document.documentElement.dataset.theme === 'glass';
+  applyPrefs();
   // 频谱动画和均衡器都关着时分析器不会建：切到玻璃主题要主动补上，否则海面完全没有音频数据
   if (glass) ensureGraph();
   setEnabled(glass);
@@ -790,6 +814,7 @@ export function debugState() {
     mode: MODES[S.modeA].zh,
     avgFrameMs: S.fps.avg,
     jsMs: Math.round(S.jsMs * 100) / 100,
+    lowPower,
     tint: { k: Math.round(tintCur.k * 100) / 100, rgb: tintCur.rgb.map(Math.round) },
   };
 }

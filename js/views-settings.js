@@ -73,6 +73,11 @@ export function renderSettings(ctx) {
         <div class="lab"><b>封面氛围染色</b><span>播放时用当前歌曲封面的主色给界面染色：背景色雾、播放条光带与强调色都跟着专辑变（液态玻璃主题改为把海面配色混向主色）</span></div>
         <label class="switch"><input type="checkbox" id="swTint" ${p.tintOn ? 'checked' : ''}><span class="knob"></span></label>
       </div>
+      <div class="set-row">
+        <span class="icon-btn" style="cursor:default">${icon('drop')}</span>
+        <div class="lab"><b>海面省电模式</b><span>仅液态玻璃主题生效：锁定最低画质、分辨率倍率降到 1、帧率压到 30fps。核显或软件渲染下海面卡顿时打开</span></div>
+        <label class="switch"><input type="checkbox" id="swAmbientEco" ${p.ambientLowPower ? 'checked' : ''}><span class="knob"></span></label>
+      </div>
     </div>
 
     <h2>壁纸背景</h2>
@@ -200,6 +205,10 @@ export function renderSettings(ctx) {
   wrap.querySelector('#swTint').addEventListener('change', (e) => {
     setPref('tintOn', e.target.checked);
     tint.refresh();
+  });
+  wrap.querySelector('#swAmbientEco').addEventListener('change', (e) => {
+    setPref('ambientLowPower', e.target.checked);
+    ambient.applyPrefs();
   });
   // 壁纸背景（仅液态玻璃主题生效）
   wrap.querySelector('#swWallpaper').addEventListener('change', (e) => {
