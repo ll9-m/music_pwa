@@ -177,8 +177,8 @@ const CHECKS = [
     test: (s) => /canvas\.offsetParent !== null/.test(s),
   },
   {
-    id: 'V4', file: 'css/style.css', desc: '徽章/勾选的前景色统一走 --on-accent（暗色主题对比度达标）',
-    test: (s) => (s.match(/var\(--on-accent\)/g) || []).length >= 3,
+    id: 'V4', file: 'css/views.css', desc: '徽章/勾选的前景色统一走 --on-accent（暗色主题对比度达标）',
+    test: (s) => ((s + read('css/player.css')).match(/var\(--on-accent\)/g) || []).length >= 3,
   },
   {
     id: 'V6', file: 'js/views-pages.js', desc: '歌曲/专辑/歌手三页统一用 mountSearch（清除按钮 + Esc）',
@@ -215,13 +215,13 @@ const CHECKS = [
     test: (s) => /id="wpSwitch"/.test(s) && /id="wpFit"/.test(s) && /video-end/.test(s) && /wallpaperFit/.test(s),
   },
   {
-    id: 'WP5', file: 'css/style.css', desc: '壁纸默认不放大：前景按原始像素显示，铺满裁切只是可选项',
+    id: 'WP5', file: 'css/base.css', desc: '壁纸默认不放大：前景按原始像素显示，铺满裁切只是可选项',
     test: (s) => /fit-blur \.wp-media/.test(s) && /max-width: 100%/.test(s) && /fit-cover \.wp-media/.test(s),
   },
   {
     // 填充方式的 class 挂在 .wp-slide 上；选择器若写成 #wallpaperLayer.fit-xxx 就永远匹配不上，
     // 三种方式实际只生效默认那种（曾经踩过）。
-    id: 'WP6', file: 'css/style.css', desc: '填充方式的 CSS 选择器作用域正确（挂在 .wp-slide 上而不是 #wallpaperLayer）',
+    id: 'WP6', file: 'css/base.css', desc: '填充方式的 CSS 选择器作用域正确（挂在 .wp-slide 上而不是 #wallpaperLayer）',
     test: (s) => /\.wp-slide\.fit-(blur|contain|cover) \.wp-media/.test(s) && !/#wallpaperLayer\.fit-/.test(s),
   },
   {
@@ -243,7 +243,7 @@ const CHECKS = [
   },
   {
     // 色雾层若不挂在 html.tint-on 下，没有封面时也会给界面罩一层默认色
-    id: 'T4', file: 'css/style.css', desc: '染色规则只在 html.tint-on 下生效，玻璃主题不叠色雾层',
+    id: 'T4', file: 'css/base.css', desc: '染色规则只在 html.tint-on 下生效，玻璃主题不叠色雾层',
     test: (s) => /html\.tint-on #tintLayer/.test(s) && /html\[data-theme="glass"\] #tintLayer \{ display: none/.test(s),
   },
   {
@@ -252,6 +252,15 @@ const CHECKS = [
     test: (s) => /const isMusicKey/.test(s)
       && fn(s, 'restoreSavedRoot').includes('isMusicKey(rec && rec.key)')
       && fn(s, 'authorizeSavedHandle').includes('isMusicKey(rec.key)'),
+  },
+  {
+    // 漏一个样式文件进预缓存：本地一切正常，离线打开就是无样式页面
+    id: 'C1', file: 'index.html', desc: 'index.html 里链接的每个样式表都在 SW 预缓存清单里',
+    test: (s) => {
+      const sw = read('sw.js');
+      const linked = [...s.matchAll(/href="css\/([a-z0-9-]+\.css)"/g)].map((m) => './css/' + m[1]);
+      return linked.length > 0 && linked.every((u) => sw.includes("'" + u + "'"));
+    },
   },
   {
     id: 'M1', file: 'sw.js', desc: '动效模块的样式与脚本都进入预缓存清单（离线也要有动效）',
@@ -283,7 +292,7 @@ const CHECKS = [
   {
     id: 'B3', file: 'js/views-settings.js', desc: '设置页提供播放条频谱开关，且版本文案已更新',
     test: (s) => /id="swBarSpec"/.test(s) && /setPref\('barSpectrumOn'/.test(s) && /pbSpectrum\.sync\(\)/.test(s)
-      && /APP_VERSION = '1\.2\.4'/.test(read('js/views.js')),
+      && /APP_VERSION = '1\.2\.5'/.test(read('js/views.js')),
   },
 ];
 
@@ -296,7 +305,7 @@ const ENFORCED = new Set([
   'V4', 'V6',
   'K3', 'CACHE',
   'WP1', 'WP2', 'WP3', 'WP4', 'WP5', 'WP6', 'WP7',
-  'T1', 'T2', 'T3', 'T4',
+  'T1', 'T2', 'T3', 'T4', 'C1',
   'SC1', 'M1', 'M2', 'M3', 'B1', 'B2', 'B3',
 ]);
 

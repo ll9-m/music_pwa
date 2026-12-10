@@ -1,0 +1,27 @@
+/* ================= 响应式断点 ================= */
+/* ================= 响应式：断点自适应 ================= */
+
+/* 中等宽度：侧栏收成图标轨道 */
+@media (max-width: 1080px) {
+  :root { --rail: 66px; }
+  .brand { justify-content: center; padding: 16px 0 12px; }
+  .brand-text { display: none; }
+  .nav { padding: 4px 10px; }
+  .nav button { justify-content: center; padding: 10px 0; gap: 0; }
+  .nav .nl, .nav .nbadge { display: none; }
+  .side-foot { padding: 10px 6px 12px; text-align: center; }
+  .side-stat { justify-content: center; gap: 0; }
+  .side-stat span { font-size: 13px; font-weight: 700; }
+  .side-stat i { display: none; }
+  .side-src { display: none; }
+}
+
+/* 超宽屏：内容不过度拉伸 */
+@media (min-width: 1800px) {
+  #view { padding-left: clamp(34px, 4vw, 72px); padding-right: clamp(34px, 4vw, 72px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001s !important; transition-duration: .001s !important; }
+}
+

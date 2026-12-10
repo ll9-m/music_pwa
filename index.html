@@ -12,7 +12,12 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <link rel="stylesheet" href="css/views.css">
+  <link rel="stylesheet" href="css/player.css">
+  <link rel="stylesheet" href="css/overlays.css">
+  <link rel="stylesheet" href="css/responsive.css">
   <link rel="stylesheet" href="css/motion.css">
   <link rel="stylesheet" href="css/pb-spectrum.css">
 </head>
@@ -51,7 +56,7 @@
   <script type="module">
     // 启动引导：先清理旧版本缓存、注册最新 SW，再加载应用。
     // 避免旧模块（例如已删除的 bili.js）被缓存后卡死首屏，导致本地正常、线上空白。
-    const APP_CACHE = 'local-music-pwa-v36';
+    const APP_CACHE = 'local-music-pwa-v37';
     if (navigator.onLine && 'caches' in window) {
       // 必须兜住异常：隐私模式或存储被禁用时 caches 会抛错，
       // 一旦抛到这里，下面的 import(main.js) 就永远不会执行，页面只剩静态骨架

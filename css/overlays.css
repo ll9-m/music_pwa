@@ -1,0 +1,82 @@
+/* ================= 菜单 / 对话框 / Toast / 滑杆 ================= */
+/* ---------------- 菜单 / 对话框 / Toast ---------------- */
+.menu {
+  position: fixed; z-index: 130; min-width: 210px; max-height: 70dvh; overflow-y: auto;
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; box-shadow: var(--shadow); padding: 5px;
+  animation: menuIn .13s ease;
+}
+@keyframes menuIn { from { opacity: 0; transform: translateY(-4px); } }
+.menu button {
+  display: flex; align-items: center; gap: 11px; width: 100%;
+  padding: 8px 11px; border-radius: 8px; font-size: 13.5px; text-align: left; color: var(--text);
+}
+.menu button:hover { background: var(--row-hover); }
+.menu button.danger { color: var(--danger); }
+.menu button svg { width: 17px; height: 17px; flex: none; color: var(--text3); }
+.menu button.danger svg { color: var(--danger); }
+.menu .sep-h { height: 1px; background: var(--border-soft); margin: 5px 8px; }
+
+dialog {
+  border: 1px solid var(--border); border-radius: 14px; padding: 0;
+  background: var(--card); color: var(--text); box-shadow: var(--shadow);
+  width: min(360px, calc(100vw - 40px));
+}
+dialog::backdrop { background: rgba(10,12,18,.42); }
+.dlg-body { padding: 20px 20px 6px; }
+.dlg-body b { font-size: 15.5px; display: block; margin-bottom: 6px; }
+.dlg-body p { margin: 0; font-size: 13.5px; color: var(--text2); }
+.dlg-body input {
+  width: 100%; margin-top: 12px; background: var(--row-hover);
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 11px; outline: 0;
+}
+.dlg-body input:focus { border-color: var(--accent); }
+.dlg-actions { display: flex; justify-content: flex-end; gap: 6px; padding: 12px 14px 14px; }
+
+#toasts {
+  position: fixed; bottom: calc(var(--playbar-h) + 18px);
+  left: 50%; transform: translateX(-50%); z-index: 200;
+  display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none;
+  width: max-content; max-width: calc(100vw - 32px);
+}
+.toast {
+  background: var(--ink); color: var(--on-ink); font-size: 13px;
+  padding: 8px 16px; border-radius: 8px; box-shadow: var(--shadow);
+  animation: toastIn .2s ease; max-width: 100%;
+}
+@keyframes toastIn { from { opacity: 0; transform: translateY(6px); } }
+
+/* ---------------- 滑杆 ---------------- */
+input[type="range"] {
+  --p: 0%;
+  -webkit-appearance: none; appearance: none;
+  height: 4px; border-radius: 999px; outline: none; cursor: pointer;
+  background: linear-gradient(to right, var(--accent) var(--p), var(--range-track) var(--p));
+  width: 100%;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 12px; height: 12px; border-radius: 999px; background: var(--accent);
+  border: 2px solid var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.28);
+}
+/* 竖向滑块（均衡器）：填充要自下而上，否则看起来永远是空的 */
+.eq-band input[type="range"] {
+  background: linear-gradient(0deg, var(--accent) var(--p), var(--range-track) var(--p));
+}
+input[type="range"]::-moz-range-thumb {
+  width: 12px; height: 12px; border-radius: 999px; background: var(--accent);
+  border: 2px solid var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.28);
+}
+input[type="range"].seek { height: 4px; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--range-track); border-radius: 999px; border: 3px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-track { background: transparent; }
+
+.skeleton {
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--row-hover) 25%, var(--row-active) 45%, var(--row-hover) 65%);
+  background-size: 240% 100%; animation: sk 1.2s infinite;
+}
+@keyframes sk { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+

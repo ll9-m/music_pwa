@@ -1,0 +1,198 @@
+/* ================= 各视图：歌曲列表 / 专辑网格 / 歌手 / 详情页 / 播放列表 / 设置 / 统计成就卡 / 多选 ================= */
+/* ---------------- 歌曲列表 ---------------- */
+.track-list { display: flex; flex-direction: column; }
+.trow {
+  display: grid;
+  grid-template-columns: 30px 44px minmax(0,1fr) auto auto;
+  align-items: center; gap: 12px;
+  padding: 7px 10px; border-radius: 10px; cursor: pointer; user-select: none;
+  transition: background .12s;
+}
+.trow:hover { background: var(--row-hover); }
+.trow:active { background: var(--row-active); }
+.trow.playing { background: var(--accent-weak); }
+.trow.playing .t-title { color: var(--accent); font-weight: 600; }
+.trow.playing .t-idx svg { display: block; }
+.trow.playing .t-idx span { display: none; }
+
+.trow .t-idx {
+  width: 30px; text-align: center; font-size: 12px; color: var(--text3);
+  font-variant-numeric: tabular-nums; flex: none;
+}
+.trow .t-idx svg { width: 14px; height: 14px; display: none; color: var(--accent); margin: 0 auto; }
+.thumb {
+  width: 44px; height: 44px; border-radius: 8px; object-fit: cover; flex: none;
+  background: var(--accent-weak);
+}
+.thumb.ph { display: grid; place-items: center; color: #fff; }
+.thumb.ph svg { width: 18px; height: 18px; opacity: .85; }
+.t-main { min-width: 0; }
+.t-title { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t-sub { font-size: 12px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t-album {
+  font-size: 12.5px; color: var(--text3); min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  display: none;
+}
+.t-dur { font-size: 12px; color: var(--text3); font-variant-numeric: tabular-nums; flex: none; }
+.t-act { display: flex; align-items: center; gap: 2px; flex: none; opacity: 0; transition: opacity .14s; }
+.trow:hover .t-act, .trow.playing .t-act { opacity: 1; }
+.t-like.liked { color: var(--accent); }
+.t-like.liked svg { fill: currentColor; }
+@media (hover: none) { .t-act { opacity: 1; } }
+
+/* 仅在宽屏展开「专辑」列 */
+@media (min-width: 1100px) {
+  .trow { grid-template-columns: 30px 44px minmax(0,2.1fr) minmax(0,1.1fr) 54px 74px; }
+  .trow .t-album { display: block; }
+  .trow .t-sub .t-artist { display: inline; }
+}
+
+/* ---------------- 专辑网格 ---------------- */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 18px 16px; }
+.chunk-sentinel { height: 1px; }
+.grid > .chunk-sentinel { grid-column: 1 / -1; }
+@media (min-width: 1400px) { .grid { grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); } }
+.acard { cursor: pointer; border-radius: 10px; padding: 8px; transition: background .15s; }
+.acard:hover { background: var(--row-hover); }
+.acard .art {
+  width: 100%; aspect-ratio: 1; border-radius: 10px; object-fit: cover;
+  background: var(--accent-weak); box-shadow: var(--shadow-sm);
+}
+.acard .ph {
+  width: 100%; aspect-ratio: 1; border-radius: 10px;
+  display: grid; place-items: center; color: #fff; box-shadow: var(--shadow-sm);
+}
+.acard .ph svg { width: 30px; height: 30px; opacity: .8; }
+.acard .name {
+  margin-top: 9px; font-size: 13px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.acard .sub { font-size: 11.5px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------------- 歌手 ---------------- */
+.arow { display: flex; align-items: center; gap: 14px; padding: 9px 10px; border-radius: 10px; cursor: pointer; }
+.arow:hover { background: var(--row-hover); }
+.arow > svg { transform: rotate(180deg); color: var(--text3); }
+.avatar {
+  width: 46px; height: 46px; border-radius: 999px; flex: none;
+  display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 17px;
+}
+.arow .name { font-size: 14px; font-weight: 600; }
+.arow .sub { font-size: 12px; color: var(--text3); }
+
+/* ---------------- 详情页 ---------------- */
+.detail-head { display: flex; gap: 22px; align-items: flex-end; margin: 4px 0 18px; flex-wrap: wrap; }
+.detail-head .art {
+  width: 148px; height: 148px; border-radius: 12px; object-fit: cover; flex: none;
+  background: var(--accent-weak); box-shadow: var(--shadow);
+}
+.detail-head .ph {
+  width: 148px; height: 148px; border-radius: 12px; flex: none;
+  display: grid; place-items: center; color: #fff; box-shadow: var(--shadow);
+}
+.detail-head .ph svg { width: 42px; height: 42px; opacity: .85; }
+.detail-head .info { flex: 1 1 260px; min-width: 0; }
+.detail-head .kind {
+  font-size: 10.5px; letter-spacing: .14em; color: var(--text3);
+  text-transform: uppercase; font-weight: 700;
+}
+.detail-head h2 { margin: 4px 0 6px; font-size: clamp(22px, 3vw, 30px); line-height: 1.15; letter-spacing: -.02em; }
+.detail-head .meta { font-size: 13px; color: var(--text3); }
+.detail-actions { display: flex; gap: 10px; margin: 0 0 16px; flex-wrap: wrap; }
+
+/* ---------------- 播放列表 ---------------- */
+.plcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(238px, 1fr)); gap: 14px; }
+.plcard {
+  display: flex; gap: 13px; align-items: center; padding: 11px 13px;
+  border-radius: 12px; cursor: pointer;
+  background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow-sm);
+  transition: transform .1s, box-shadow .18s;
+}
+.plcard:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
+.plcard .cover { width: 50px; height: 50px; border-radius: 10px; flex: none; display: grid; place-items: center; color: #fff; }
+.plcard .cover svg { width: 21px; height: 21px; }
+.plcard .name { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plcard .sub { font-size: 12px; color: var(--text3); }
+
+
+/* ---------------- 设置 ---------------- */
+/* 设置页与其他页一致占满内容区宽度（跟随窗口自适应，不再固定 780px 留白） */
+.settings { max-width: none; }
+.settings h2 {
+  font-size: 11.5px; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--text3); font-weight: 700; margin: 26px 0 8px;
+}
+.settings h2:first-child { margin-top: 4px; }
+.set-group { padding: 2px 16px; margin-bottom: 14px; }
+.set-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--border-soft); flex-wrap: wrap; }
+.set-group .set-row:last-child { border-bottom: 0; }
+.set-row .lab { flex: 1 1 200px; min-width: 0; }
+.set-row .lab b { font-size: 14px; font-weight: 600; display: block; }
+.set-row .lab span { font-size: 12.5px; color: var(--text3); }
+
+.seg { display: flex; background: var(--row-hover); border-radius: 9px; padding: 3px; gap: 2px; flex: none; }
+.seg button { padding: 6px 12px; border-radius: 7px; font-size: 12.5px; color: var(--text2); font-weight: 500; white-space: nowrap; }
+.seg button.active { background: var(--card); color: var(--text); font-weight: 600; box-shadow: var(--shadow-sm); }
+
+.switch { position: relative; width: 40px; height: 23px; flex: none; }
+.switch input { opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; position: absolute; z-index: 2; }
+.switch .knob { position: absolute; inset: 0; border-radius: 999px; background: var(--range-track); transition: background .2s; }
+.switch .knob::after {
+  content: ""; position: absolute; top: 2.5px; left: 2.5px; width: 18px; height: 18px;
+  border-radius: 999px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.28);
+  transition: transform .2s;
+}
+html[data-theme="dark"] .switch .knob::after { background: #d5d8dc; }
+.switch input:checked + .knob { background: var(--accent); }
+.switch input:checked + .knob::after { transform: translateX(17px); }
+
+.eq-sliders { display: flex; gap: 14px; padding: 8px 4px 2px; }
+.eq-band { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 10.5px; color: var(--text3); font-variant-numeric: tabular-nums; }
+.eq-band input[type="range"] { writing-mode: vertical-lr; direction: rtl; width: 26px; height: 108px; }
+select.input, input.input {
+  background: var(--row-hover); border: 1px solid var(--border); border-radius: 8px;
+  padding: 7px 11px; outline: 0; color: var(--text); font-size: 13px;
+}
+select.input:focus, input.input:focus { border-color: var(--accent); }
+
+.kbd-list {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 7px 20px; font-size: 13px; color: var(--text2); padding: 6px 2px;
+}
+.kbd-list div { display: flex; justify-content: space-between; gap: 10px; }
+.kbd-list kbd {
+  font-family: ui-monospace, "SF Mono", "JetBrains Mono", Consolas, monospace;
+  font-size: 11px; background: var(--row-hover);
+  border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px;
+}
+
+
+/* ---------- 统计页：听歌成就卡 ---------- */
+.ach-bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; margin-top: 14px; }
+.ach-bar > i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+.ach-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.ach { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); font-size: 12.5px; color: var(--text3); background: var(--card); white-space: nowrap; }
+/* 前景色用 --on-accent：浅色主题是白字，深色/玻璃主题是深字，
+   固定写 #fff 在深色主题下压浅绿底只有约 2.2:1，达不到 WCAG AA */
+.ach.on { color: var(--on-accent); background: var(--accent); border-color: transparent; font-weight: 600; }
+
+/* ---------- 多选模式 ---------- */
+body.selecting .trow .t-act { display: none; }
+.sel-check {
+  display: grid; place-items: center;
+  width: 20px; height: 20px; margin: 0 auto;
+  border-radius: 50%; border: 2px solid var(--border);
+  color: transparent; transition: background .12s, border-color .12s, color .12s;
+}
+.trow.selected .sel-check { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.trow.selectable .t-idx svg { display: block; width: 13px; height: 13px; }
+.sel-bar {
+  position: fixed; z-index: 100; left: 50%; transform: translateX(-50%);
+  bottom: calc(var(--playbar-h, 76px) + 12px);
+  display: flex; align-items: center; gap: 8px;
+  max-width: calc(100vw - 24px); overflow-x: auto;
+  padding: 8px 12px; border-radius: 12px;
+  background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow);
+}
+.sel-bar b { font-size: 13px; white-space: nowrap; margin: 0 4px 0 2px; }
