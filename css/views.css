@@ -236,3 +236,4 @@ mark {
   border-radius: 3px;
   padding: 0 1px;
 }
+.wp-tile .wp-kind { font-size: 11.5px; color: var(--text2); }

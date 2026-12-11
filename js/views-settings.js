@@ -134,7 +134,9 @@ export function renderSettings(ctx) {
       </div>
       ${wpPickerOpen && wp.count ? `<div class="wp-picker" id="wpPicker">${wp.items.map((it, i) => `
         <button class="wp-tile ${i === wp.index ? 'on' : ''}" data-i="${i}" title="${esc(it.title || ('第 ' + (i + 1) + ' 张'))}">
-          ${it.url ? `<img src="${esc(it.url)}" alt="" loading="lazy" decoding="async">` : `<span class="wp-kind">${icon(it.kind === 'video' ? 'play' : 'drop')}</span>`}
+          ${it.kind === 'image' && it.url
+            ? `<img src="${esc(it.url)}" alt="" loading="lazy" decoding="async">`
+            : `<span class="wp-kind">${it.kind === 'video' ? icon('play') : '网页'}</span>`}
           <span class="wp-n">${i + 1}</span>
         </button>`).join('')}</div>` : ''}
       <div class="set-row"><div class="lab"><span>用 Steam 壁纸引擎时，请选择它的创意工坊目录（如 <code>D:\\steam\\steamapps\\workshop\\content\\431960</code>）；普通文件夹也可以：里面的图片、视频各自成一张，文件夹里有 <code>index.html</code>（或任意 <code>.html</code>）时会被当成网页壁纸播放。文件只在本地读取，不会上传。</span></div></div>
