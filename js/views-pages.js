@@ -338,31 +338,40 @@ function detailActions(rels) {
 }
 
 export function renderFolders() {
+  const q = norm(nav.search);
   const frag = document.createDocumentFragment();
   const head = document.createElement('div');
   head.className = 'view-head';
   head.innerHTML = `<h2>文件夹</h2>`;
+  mountSearch(head, '搜索文件夹或歌曲', () => { renderContent(); restoreSearchFocus(); }, { nav, style: 'max-width:280px' });
   frag.appendChild(head);
   if (!scanner.hasSource()) { frag.appendChild(scanner.pendingRootCount() ? reconnectSource() : emptySource()); contentEl.appendChild(frag); return; }
 
   const { dirs, items } = folderEntries('');
-  setListContext(items.map(t => t.rel));
-  if (!dirs.length && !items.length) { frag.appendChild(emptyList('没有找到音乐文件')); contentEl.appendChild(frag); return; }
+  // 搜索：目录按显示名过滤，根目录下的曲目按标题 / 歌手 / 专辑过滤
+  const shownDirs = q ? dirs.filter(([path]) => norm(folderDisplayName(path)).includes(q)) : dirs;
+  const shownItems = q ? items.filter(t => matchSearch(t, q)) : items;
+  setListContext(shownItems.map(t => t.rel));
+  if (!shownDirs.length && !shownItems.length) {
+    frag.appendChild(emptyList(q ? '没有匹配的文件或文件夹' : '没有找到音乐文件'));
+    contentEl.appendChild(frag);
+    return;
+  }
 
-  if (dirs.length) {
+  if (shownDirs.length) {
     const dirList = document.createElement('div');
     dirList.className = 'track-list';
-    dirs.sort((a, b) => collator.compare(folderDisplayName(a[0]), folderDisplayName(b[0])));
-    for (const [child, count] of dirs) dirList.appendChild(folderRow(child, count));
+    shownDirs.sort((a, b) => collator.compare(folderDisplayName(a[0]), folderDisplayName(b[0])));
+    for (const [child, count] of shownDirs) dirList.appendChild(folderRow(child, count));
     frag.appendChild(dirList);
   }
   contentEl.appendChild(frag);
-  if (items.length) {
+  if (shownItems.length) {
     const listEl = document.createElement('div');
     listEl.className = 'track-list';
     contentEl.appendChild(listEl);
     const chunk = makeChunkList(listEl, renderTrackRow);
-    chunk.reset(sortTracks(items));
+    chunk.reset(sortTracks(shownItems));
     bindListEvents(listEl);
   }
 }
