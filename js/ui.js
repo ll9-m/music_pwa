@@ -133,9 +133,13 @@ export function showMenu(items, x, y) {
   m.style.top = `${Math.max(8, Math.min(y, innerHeight - r.height - 8))}px`;
   _menu = m;
 }
-addEventListener('click', (e) => { if (_menu && !_menu.contains(e.target)) closeMenu(); }, true);
-addEventListener('blur', closeMenu);
-addEventListener('resize', closeMenu);
+// 这三个全局监听只在浏览器里有意义；加判断是为了让纯函数模块（views-query.js）
+// 能在 node 里被单测直接 import，否则整条 import 链会在模块顶层就抛错。
+if (typeof window !== 'undefined') {
+  addEventListener('click', (e) => { if (_menu && !_menu.contains(e.target)) closeMenu(); }, true);
+  addEventListener('blur', closeMenu);
+  addEventListener('resize', closeMenu);
+}
 
 // ---------- 对话框 ----------
 function baseDialog() {

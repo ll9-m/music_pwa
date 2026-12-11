@@ -11,12 +11,16 @@ const check = (name, cond) => { console.log((cond ? '✓' : '✗') + ' ' + name)
 // ---------- 1. 文件类型判定 ----------
 check('mp4 判为视频', mediaKind('a.mp4') === 'video');
 check('大写扩展名也认', mediaKind('A.MP4') === 'video');
+check('webm / m4v / mov / ogv 判为视频', ['a.webm', 'a.m4v', 'a.mov', 'a.ogv'].every(n => mediaKind(n) === 'video'));
 check('jpg 判为图片', mediaKind('preview.jpg') === 'image');
 check('webp 判为图片', mediaKind('x.webp') === 'image');
 check('gif 判为图片', mediaKind('x.gif') === 'image');
+check('jpeg / png / avif / bmp 判为图片', ['a.jpeg', 'a.png', 'a.avif', 'a.bmp'].every(n => mediaKind(n) === 'image'));
 check('pkg 不是素材', mediaKind('scene.pkg') === null);
 check('json 不是素材', mediaKind('project.json') === null);
+check('html 不是媒体素材', mediaKind('index.html') === null);
 check('无扩展名不是素材', mediaKind('README') === null);
+check('隐藏文件（只有扩展名）不是素材', mediaKind('.gitignore') === null);
 
 // ---------- 2. 壁纸引擎条目（有 project.json）----------
 // 真实结构：type=video，file 指向 .mp4，preview 是 preview.jpg
