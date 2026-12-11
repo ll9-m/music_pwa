@@ -594,3 +594,98 @@ export function renderPlaylistDetail() {
   c.reset(items);
   bindListEvents(listEl, ctx);
 }
+
+/* ---------------- 全局搜索 ----------------
+   一个关键词同时搜歌曲 / 专辑 / 歌手，三块结果放在同一页。
+   各分区的匹配规则与各自的列表页保持一致，命中片段同样高亮。 */
+
+const SEARCH_CAP = 100;
+
+export function renderSearch() {
+  const q = norm(nav.search);
+  const frag = document.createDocumentFragment();
+
+  const head = document.createElement('div');
+  head.className = 'view-head';
+  head.innerHTML = `<h2>搜索</h2>`;
+  mountSearch(head, '搜索歌曲、专辑、歌手', () => { renderContent(); restoreSearchFocus(); }, { nav, style: 'max-width:420px' });
+  frag.appendChild(head);
+
+  if (!scanner.hasSource()) {
+    frag.appendChild(scanner.pendingRootCount() ? reconnectSource() : emptySource());
+    contentEl.appendChild(frag);
+    return;
+  }
+  if (!q) {
+    setListContext([]);
+    const tip = document.createElement('div');
+    tip.className = 'empty';
+    tip.innerHTML = `${icon('search')}<b>输入关键词</b><p>歌曲、专辑、歌手会一起搜出来；也可以直接按 / 聚焦搜索框</p>`;
+    frag.appendChild(tip);
+    contentEl.appendChild(frag);
+    return;
+  }
+
+  // ---- 歌曲 ----
+  const songs = sortTracks(tracks.filter(t => matchSearch(t, q)));
+  const shown = songs.slice(0, SEARCH_CAP);
+
+  // ---- 专辑 ----
+  const albums = albumsOf(tracks.filter(t => norm(t.album).includes(q) || norm(t.artist).includes(q)))
+    .sort((a, b) => collator.compare(a.album || '', b.album || ''));
+
+  // ---- 歌手 ----
+  const artistMap = new Map();
+  for (const t of tracks) {
+    if (!norm(t.artist).includes(q) && !norm(t.albumArtist || '').includes(q)) continue;
+    let a = artistMap.get(t.artist);
+    if (!a) { a = { name: t.artist, tracks: [], albums: new Set() }; artistMap.set(t.artist, a); }
+    a.tracks.push(t);
+    a.albums.add(t.albumKey);
+  }
+  const artists = [...artistMap.values()].sort((x, y) => collator.compare(x.name, y.name));
+
+  contentEl.appendChild(frag);
+
+  if (!songs.length && !albums.length && !artists.length) {
+    setListContext([]);
+    contentEl.appendChild(emptyList('没有匹配的内容'));
+    return;
+  }
+
+  // 歌曲列表要排在最前面：播放队列只认 listContext，绑定事件前先设好
+  setListContext(shown.map(t => t.rel));
+  if (shown.length) {
+    const songSec = document.createElement('div');
+    songSec.className = 'search-sec';
+    songSec.innerHTML = `<div class="search-sec-head"><b>歌曲</b><span>${songs.length} 首${songs.length > SEARCH_CAP ? `（只显示前 ${SEARCH_CAP} 首）` : ''}</span></div>`;
+    const listEl = document.createElement('div');
+    listEl.className = 'track-list';
+    songSec.appendChild(listEl);
+    for (const [i, t] of shown.entries()) listEl.appendChild(renderTrackRow(t, i));
+    bindListEvents(listEl);
+    contentEl.appendChild(songSec);
+  }
+
+  if (albums.length) {
+    const sec = document.createElement('div');
+    sec.className = 'search-sec';
+    sec.innerHTML = `<div class="search-sec-head"><b>专辑</b><span>${albums.length} 张</span></div>`;
+    const grid = document.createElement('div');
+    grid.className = 'grid';
+    for (const a of albums.slice(0, SEARCH_CAP)) grid.appendChild(renderAlbumCard(a));
+    sec.appendChild(grid);
+    contentEl.appendChild(sec);
+  }
+
+  if (artists.length) {
+    const sec = document.createElement('div');
+    sec.className = 'search-sec';
+    sec.innerHTML = `<div class="search-sec-head"><b>歌手</b><span>${artists.length} 位</span></div>`;
+    const list = document.createElement('div');
+    list.className = 'track-list';
+    for (const a of artists.slice(0, SEARCH_CAP)) list.appendChild(renderArtistRow(a));
+    sec.appendChild(list);
+    contentEl.appendChild(sec);
+  }
+}

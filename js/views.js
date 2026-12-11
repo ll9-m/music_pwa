@@ -16,10 +16,10 @@ import * as motion from './motion.js';
 import { tracks, byRel, playlists, nav, contentEl, setTracks, setPlaylists, setContentEl, setReconnectNeeded } from './views-state.js';
 import { buildSearchIndex, clearSearchFocus } from './views-query.js';
 import { initList, destroyChunkLists, releaseArtPlaceholders, loadVisibleArt, updatePlayingRows, toggleLike, isSelecting, exitSelect, resetSelection, updateSelBar, removeSelBar } from './views-list.js';
-import { initPages, renderSongs, renderAlbums, renderAlbumDetail, renderArtists, renderArtistDetail, renderFolders, renderFolderDetail, renderStats, renderSmartDetail, renderPlaylists, renderPlaylistDetail } from './views-pages.js';
+import { initPages, renderSongs, renderAlbums, renderAlbumDetail, renderArtists, renderArtistDetail, renderFolders, renderFolderDetail, renderStats, renderSmartDetail, renderPlaylists, renderPlaylistDetail, renderSearch } from './views-pages.js';
 import { renderSettings as renderSettingsPage } from './views-settings.js';
 
-export const APP_VERSION = '1.3.6';
+export const APP_VERSION = '1.3.7';
 export { nav };
 
 let deferredPrompt = null;
@@ -68,6 +68,7 @@ const TABS = [
   ['artists', '歌手', 'mic'],
   ['folders', '文件夹', 'folder'],
   ['playlists', '播放列表', 'playlist'],
+  ['search', '搜索', 'search'],
   ['stats', '统计', 'chart'],
   ['settings', '设置', 'settings'],
 ];
@@ -175,6 +176,7 @@ function renderBody() {
     case 'artists': renderArtists(); break;
     case 'folders': renderFolders(); break;
     case 'playlists': renderPlaylists(); break;
+    case 'search': renderSearch(); break;
     case 'stats': renderStats(); break;
     case 'settings': renderSettingsPage(settingsCtx()); break;
   }
