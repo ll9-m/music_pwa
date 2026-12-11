@@ -196,3 +196,34 @@ body.selecting .trow .t-act { display: none; }
   background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow);
 }
 .sel-bar b { font-size: 13px; white-space: nowrap; margin: 0 4px 0 2px; }
+
+/* ---------- 壁纸选择器 ----------
+   缩略图用 lazy + async 解码：壁纸源常是 4K，几十张同时解码会卡住设置页。 */
+.wp-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 8px;
+  max-height: 232px; overflow-y: auto;
+  margin: 2px 0 12px;
+  padding: 4px;
+}
+.wp-tile {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  border-radius: 8px; overflow: hidden;
+  background: var(--accent-weak);
+  border: 1px solid var(--border);
+  display: grid; place-items: center;
+  transition: transform .12s, border-color .12s;
+}
+.wp-tile:hover { transform: translateY(-1px); border-color: var(--accent); }
+.wp-tile.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-weak); }
+.wp-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wp-tile .wp-kind { color: var(--text3); display: grid; place-items: center; }
+.wp-tile .wp-kind svg { width: 20px; height: 20px; }
+.wp-tile .wp-n {
+  position: absolute; left: 3px; bottom: 3px;
+  font-size: 10.5px; line-height: 1; padding: 2px 4px; border-radius: 5px;
+  background: rgba(0, 0, 0, .55); color: #fff;
+  font-variant-numeric: tabular-nums;
+}

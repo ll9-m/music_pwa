@@ -444,6 +444,15 @@ export function useItems(items) {
   syncTheme();
 }
 
+/** 直接跳到第 i 张（壁纸选择器用） */
+export function showIndex(i) {
+  if (!state.items.length) return;
+  const n = ((i % state.items.length) + state.items.length) % state.items.length;
+  clearTimeout(state.timer);
+  state.timer = 0;
+  showItem(n);
+}
+
 /** 设置页要显示的状态快照 */
 export function snapshot() {
   return {
@@ -455,6 +464,8 @@ export function snapshot() {
     needPerm: !!state.pending,
     on: !!prefs().wallpaperOn,
     hasDir: !!state.dir || !!state.pending,
+    // 选择器要用：每张的标题、类型与缩略图地址（web 条目没有地址）
+    items: state.items.map((it) => ({ title: it.title || '', kind: it.kind, url: it.url || null })),
   };
 }
 
