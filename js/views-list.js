@@ -262,7 +262,14 @@ export function bindListEvents(listEl, ctx = {}) {
 
   // 播放列表详情：拖拽调整顺序。按 rel 定位而不是下标 ——
   // DOM 里只有「还在库里的」那一部分，下标和 p.rels 对不上。
-  if (ctx.playlistId) bindPlaylistDrag(listEl, ctx.playlistId);
+  if (ctx.playlistId) {
+    bindPlaylistDrag(listEl, ctx.playlistId);
+  } else {
+    // 其他列表：点行不把焦点交给列表容器（否则点完歌再按 ↑↓ 就变成选行了，
+    // 而这里的方向键本该还是调音量）。要键盘选行请 Tab 聚焦。
+    // 播放列表不拦：拖拽排序要 mousedown 的默认行为。
+    listEl.addEventListener('mousedown', (e) => e.preventDefault());
+  }
 }
 
 function bindPlaylistDrag(listEl, playlistId) {
