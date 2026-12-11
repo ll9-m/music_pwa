@@ -98,6 +98,11 @@ export function renderSettings(ctx) {
           <button class="btn ghost small" id="btnClearWp" ${wp.hasDir ? '' : 'disabled style="opacity:.5"'}>清除</button>
         </div>
       </div>
+      <div class="set-row">
+        <span class="icon-btn" style="cursor:default">${icon('drop')}</span>
+        <div class="lab"><b>网页壁纸</b><span>把壁纸文件夹里的 <code>.html</code> 当网页播放。它的脚本运行在本应用同源里，能读写本机的曲库数据（外发网络已被 CSP 拦掉）；不信任壁纸来源时关掉</span></div>
+        <label class="switch"><input type="checkbox" id="swWpWeb" ${p.wallpaperWebOn ? 'checked' : ''}><span class="knob"></span></label>
+      </div>
       <div class="set-row"><div class="lab"><b>切换方式</b><span>定时＝到点就换；视频短于间隔会循环播到点。播完再换＝视频放一遍就切走</span></div>
         <select class="input" id="wpSwitch">
           <option value="timer" ${p.wallpaperSwitch !== 'video-end' ? 'selected' : ''}>定时切换</option>
@@ -240,6 +245,11 @@ export function renderSettings(ctx) {
   });
   wrap.querySelector('#btnClearWp').addEventListener('click', async () => {
     await wallpaper.clear();
+    ctx.renderContent();
+  });
+  wrap.querySelector('#swWpWeb').addEventListener('change', async (e) => {
+    setPref('wallpaperWebOn', e.target.checked);
+    await wallpaper.rescan();   // 条目列表要重建：关掉后网页不再参与轮播
     ctx.renderContent();
   });
   wrap.querySelector('#wpInterval').addEventListener('change', (e) => {

@@ -87,7 +87,7 @@ async function scanDir(dir) {
       const chosen = chooseMedia(files.map((e) => e.name), project);
       if (!chosen) { state.skipped++; return; }   // 场景类等放不了的条目：跳过，不拿预览图凑数
       if (chosen.kind === 'web') {
-        if (webSupported() && files.some((e) => e.name === chosen.name)) {
+        if (webSupported() && prefs().wallpaperWebOn && files.some((e) => e.name === chosen.name)) {
           state.items.push({ title: chosen.title || rel || '网页壁纸', kind: 'web', rel, entry: chosen.name });
         } else {
           state.skipped++;
@@ -111,7 +111,7 @@ async function scanDir(dir) {
     // 壁纸引擎条目在上面就 return 了，这条只对「自己丢进来的网页」生效。
     const web = pickWeb(files.map((e) => e.name));
     if (web) {
-      if (webSupported()) {
+      if (webSupported() && prefs().wallpaperWebOn) {
         const title = web.replace(/\.html?$/i, '') || rel || '网页壁纸';
         state.items.push({ title, kind: 'web', rel, entry: web });
       } else {
@@ -374,6 +374,15 @@ export async function loadFrom(dir) {
   }
   syncTheme();
   return state.items.length;
+}
+
+/** 重新扫描当前壁纸目录（网页壁纸开关变化后要重建条目列表） */
+export async function rescan() {
+  if (!state.dir) return 0;
+  // 先把旧画面收干净：条目列表变了，当前这张可能已经不在里面
+  hideLayer();
+  state.index = 0;
+  return loadFrom(state.dir);
 }
 
 /** 让用户挑一个壁纸文件夹（需要用户手势） */
