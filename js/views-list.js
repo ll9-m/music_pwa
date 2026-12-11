@@ -243,6 +243,101 @@ export function bindListEvents(listEl, ctx = {}) {
   listEl.addEventListener('pointerup', () => { clearTimeout(pressTimer); pressTimer = 0; });
   listEl.addEventListener('pointercancel', () => { clearTimeout(pressTimer); pressTimer = 0; });
   listEl.addEventListener('scroll', () => { clearTimeout(pressTimer); }, { passive: true });
+
+  // 键盘导航：只有列表自己拿到焦点（Tab 进来）时才接管方向键。
+  // 鼠标点行不会聚焦列表，所以鼠标用户按 ↑↓ 仍然是调音量，两边互不干扰。
+  if (!listEl.hasAttribute('tabindex')) {
+    listEl.tabIndex = 0;
+    listEl.addEventListener('keydown', (e) => onListKey(e, listEl, ctx));
+    listEl.addEventListener('focus', () => {
+      if (listEl.querySelector('.trow.cursor')) return;
+      // 聚焦时把光标放在正在播放的那一行，没有就放第一行
+      const start = listEl.querySelector('.trow.playing') || listEl.querySelector('.trow');
+      if (start) setCursor(listEl, start);
+    });
+    listEl.addEventListener('blur', () => {
+      for (const r of listEl.querySelectorAll('.trow.cursor')) r.classList.remove('cursor');
+    });
+  }
+
+  // 播放列表详情：拖拽调整顺序。按 rel 定位而不是下标 ——
+  // DOM 里只有「还在库里的」那一部分，下标和 p.rels 对不上。
+  if (ctx.playlistId) bindPlaylistDrag(listEl, ctx.playlistId);
+}
+
+function bindPlaylistDrag(listEl, playlistId) {
+  let dragRel = '';
+  listEl.addEventListener('dragstart', (e) => {
+    const row = e.target.closest('.trow');
+    if (!row) return;
+    dragRel = row.dataset.rel;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', dragRel);
+    row.classList.add('dragging');
+  });
+  const clearMarks = () => {
+    dragRel = '';
+    for (const r of listEl.querySelectorAll('.trow')) r.classList.remove('dragging', 'drag-over');
+  };
+  listEl.addEventListener('dragend', clearMarks);
+  listEl.addEventListener('dragover', (e) => {
+    const row = e.target.closest('.trow');
+    if (!row || !dragRel || row.dataset.rel === dragRel) return;
+    e.preventDefault();
+    row.classList.add('drag-over');
+  });
+  listEl.addEventListener('dragleave', (e) => { e.target.closest('.trow')?.classList.remove('drag-over'); });
+  listEl.addEventListener('drop', async (e) => {
+    const row = e.target.closest('.trow');
+    if (!row || !dragRel) return;
+    e.preventDefault();
+    row.classList.remove('drag-over');
+    const p = playlists.find(x => x.id === playlistId);
+    const from = p ? p.rels.indexOf(dragRel) : -1;
+    const to = p ? p.rels.indexOf(row.dataset.rel) : -1;
+    if (!p || from < 0 || to < 0 || from === to) return;
+    const [moved] = p.rels.splice(from, 1);
+    p.rels.splice(to, 0, moved);
+    try { await db.putPlaylist(p); } catch { /* 写库失败不阻断当前视图 */ }
+    toast('已调整顺序');
+    renderContent();
+  });
+}
+
+function setCursor(listEl, row) {
+  for (const r of listEl.querySelectorAll('.trow.cursor')) r.classList.remove('cursor');
+  if (!row) return;
+  row.classList.add('cursor');
+  // 分块渲染只渲染可见的一段：光标走出视口时把它滚回来
+  const box = listEl.getBoundingClientRect();
+  const r = row.getBoundingClientRect();
+  if (r.top < box.top || r.bottom > box.bottom) row.scrollIntoView({ block: 'nearest' });
+}
+
+function onListKey(e, listEl, ctx) {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter') return;
+  const rows = [...listEl.querySelectorAll('.trow')];
+  if (!rows.length) return;
+  // 必须拦住冒泡：main.js 的全局快捷键把 ↑↓ 当音量
+  e.preventDefault();
+  e.stopPropagation();
+
+  if (e.key === 'Enter') {
+    const cur = listEl.querySelector('.trow.cursor') || rows[0];
+    if (!cur) return;
+    const rel = cur.dataset.rel;
+    if (!byRel.get(rel)) return;
+    const queue = listContext.length ? listContext : rows.map(x => x.dataset.rel);
+    player.playRels(queue, rel);
+    return;
+  }
+
+  const cur = listEl.querySelector('.trow.cursor');
+  const i = cur ? rows.indexOf(cur) : -1;
+  const next = e.key === 'ArrowDown'
+    ? rows[Math.min(rows.length - 1, i + 1)]
+    : rows[Math.max(0, i <= 0 ? 0 : i - 1)];
+  setCursor(listEl, next);
 }
 
 export function refreshList() {

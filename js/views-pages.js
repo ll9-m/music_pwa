@@ -599,7 +599,12 @@ export function renderPlaylistDetail() {
   const listEl = document.createElement('div');
   listEl.className = 'track-list';
   contentEl.appendChild(listEl);
-  const c = makeChunkList(listEl, renderTrackRow);
+  // 播放列表里的行可拖拽排序（歌曲列表不拖：它按排序规则显示，拖了也没意义）
+  const c = makeChunkList(listEl, (t, i) => {
+    const row = renderTrackRow(t, i);
+    row.draggable = true;
+    return row;
+  });
   c.reset(items);
   bindListEvents(listEl, ctx);
 }

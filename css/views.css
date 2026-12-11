@@ -247,3 +247,12 @@ mark {
 .search-sec-head b { font-size: 15px; font-weight: 700; }
 .search-sec-head span { font-size: 12px; color: var(--text3); font-variant-numeric: tabular-nums; }
 .search-none { padding: 10px 4px; font-size: 13px; color: var(--text3); }
+
+/* ---------- 列表键盘导航 ----------
+   只有列表拿到焦点（Tab 进来）时方向键才归它；鼠标点行不聚焦列表，↑↓ 照常调音量。 */
+.track-list:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; }
+.trow.cursor { background: var(--row-hover); box-shadow: inset 2px 0 0 var(--accent); }
+
+/* ---------- 播放列表详情：拖拽排序 ---------- */
+.trow.dragging { opacity: .45; }
+.trow.drag-over { box-shadow: inset 0 2px 0 var(--accent); }

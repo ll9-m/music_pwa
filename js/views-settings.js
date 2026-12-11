@@ -200,6 +200,8 @@ export function renderSettings(ctx) {
         <div><span>喜欢当前曲目</span><kbd>L</kbd></div>
         <div><span>正在播放全屏</span><kbd>F</kbd></div>
         <div><span>搜索</span><kbd>/</kbd></div>
+        <div><span>列表选行（先 Tab 聚焦列表）</span><kbd>↑ / ↓</kbd></div>
+        <div><span>播放选中行</span><kbd>Enter</kbd></div>
       </div>
     </div>
 
