@@ -60,11 +60,45 @@ async function swControlling() {
   return !!navigator.serviceWorker.controller;
 }
 
+/** 回收一条壁纸占用的 object URL（原图 + 缩略图） */
+function revokeItem(it) {
+  for (const u of [it.url, it.thumb]) {
+    if (u) { try { URL.revokeObjectURL(u); } catch { /* 忽略 */ } }
+  }
+}
+
+// 选择器缩略图的宽度：壁纸源常是 4K，让设置页直接解码原图会卡住
+const THUMB_W = 160;
+
+/** 把图片缩成选择器用的小图；失败返回 null（退回原图） */
+async function makeThumb(file) {
+  let bmp;
+  try {
+    bmp = await createImageBitmap(file);
+    const scale = Math.min(1, THUMB_W / Math.max(1, bmp.width));
+    const w = Math.max(1, Math.round(bmp.width * scale));
+    const h = Math.max(1, Math.round(bmp.height * scale));
+    const canvas = new OffscreenCanvas(w, h);
+    canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
+    const blob = await canvas.convertToBlob({ type: 'image/webp', quality: 0.8 });
+    return blob.type === 'image/webp' ? blob : null;
+  } catch {
+    return null;
+  } finally {
+    bmp?.close();   // 失败路径也要释放：位图不 close 会驻留 GPU/堆内存
+  }
+}
+
 async function addItem(files, fh, kind, title) {
   if (state.items.length >= MAX_ITEMS) return;
   try {
     const file = await fh.getFile();
-    state.items.push({ title: title || fh.name, kind, url: URL.createObjectURL(file) });
+    const item = { title: title || fh.name, kind, url: URL.createObjectURL(file) };
+    if (kind === 'image') {
+      const thumb = await makeThumb(file);
+      if (thumb) item.thumb = URL.createObjectURL(thumb);
+    }
+    state.items.push(item);
   } catch { /* 读不到就跳过这一张 */ }
 }
 
@@ -365,7 +399,7 @@ export async function loadFrom(dir) {
     const old = state.items;
     state.items = [];
     await scanDir(dir);
-    for (const it of old) { try { URL.revokeObjectURL(it.url); } catch { /* 忽略 */ } }
+    for (const it of old) revokeItem(it);
   } catch (e) {
     console.warn('扫描壁纸目录失败', e);
     state.error = String((e && e.message) || e);
@@ -435,7 +469,7 @@ export async function authorize() {
 export async function clear() {
   state.pending = null;
   try { await db.deleteHandle(HANDLE_KEY); } catch { /* 忽略 */ }
-  for (const it of state.items) { try { URL.revokeObjectURL(it.url); } catch { /* 忽略 */ } }
+  for (const it of state.items) revokeItem(it);
   state.items = [];
   state.skipped = 0;
   state.dir = null;
@@ -447,7 +481,7 @@ export async function clear() {
 /** 用外部给定的素材列表播放（当前用于自动化验证；将来可接「用封面当壁纸」） */
 export function useItems(items) {
   hideLayer();   // 先把旧画面收干净：否则新旧两张 slide 会互相淡入淡出
-  for (const it of state.items) { try { URL.revokeObjectURL(it.url); } catch { /* 忽略 */ } }
+  for (const it of state.items) revokeItem(it);
   state.items = Array.isArray(items) ? items : [];
   state.index = 0;
   syncTheme();
@@ -474,7 +508,7 @@ export function snapshot() {
     on: !!prefs().wallpaperOn,
     hasDir: !!state.dir || !!state.pending,
     // 选择器要用：每张的标题、类型与缩略图地址（web 条目没有地址）
-    items: state.items.map((it) => ({ title: it.title || '', kind: it.kind, url: it.url || null })),
+    items: state.items.map((it) => ({ title: it.title || '', kind: it.kind, url: it.url || null, thumb: it.thumb || null })),
   };
 }
 

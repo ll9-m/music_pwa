@@ -134,8 +134,8 @@ export function renderSettings(ctx) {
       </div>
       ${wpPickerOpen && wp.count ? `<div class="wp-picker" id="wpPicker">${wp.items.map((it, i) => `
         <button class="wp-tile ${i === wp.index ? 'on' : ''}" data-i="${i}" title="${esc(it.title || ('第 ' + (i + 1) + ' 张'))}">
-          ${it.kind === 'image' && it.url
-            ? `<img src="${esc(it.url)}" alt="" loading="lazy" decoding="async">`
+          ${it.kind === 'image' && (it.thumb || it.url)
+            ? `<img src="${esc(it.thumb || it.url)}" alt="" loading="lazy" decoding="async">`
             : `<span class="wp-kind">${it.kind === 'video' ? icon('play') : '网页'}</span>`}
           <span class="wp-n">${i + 1}</span>
         </button>`).join('')}</div>` : ''}
