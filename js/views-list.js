@@ -8,7 +8,7 @@ import * as art from './art.js';
 import * as db from './db.js';
 import { icon, esc, fmtTime, toast, showMenu, promptDialog, gradFor } from './ui.js';
 import { byRel, playlists, nav } from './views-state.js';
-import { restoreSearchFocus } from './views-query.js';
+import { norm, highlight, restoreSearchFocus } from './views-query.js';
 import * as motion from './motion.js';
 
 // 由 views.js 注入：这些动作属于外壳（重渲染、整页渲染、重读播放列表）
@@ -139,13 +139,15 @@ export function renderTrackRow(t, i) {
   row.className = 'trow';
   row.dataset.rel = t.rel;
   const dur = t.duration ? fmtTime(t.duration) : '--:--';
+  // 搜索态下把命中的片段标出来（详情页没有关键词，q 为空即原样输出）
+  const q = norm(nav.search);
   row.innerHTML = `
     <div class="t-idx"><span>${i + 1}</span></div>
     <div class="t-main">
-      <div class="t-title" title="${esc(t.title)}">${esc(t.title)}</div>
-      <div class="t-sub" title="${esc(t.artist)}">${esc(t.artist)}</div>
+      <div class="t-title" title="${esc(t.title)}">${highlight(t.title, q)}</div>
+      <div class="t-sub" title="${esc(t.artist)}">${highlight(t.artist, q)}</div>
     </div>
-    <div class="t-album" title="${esc(t.album)}">${esc(t.album)}</div>
+    <div class="t-album" title="${esc(t.album)}">${highlight(t.album, q)}</div>
     <span class="t-dur">${dur}</span>
     <div class="t-act">
       <button class="icon-btn small t-like ${t.liked ? 'liked' : ''}" aria-label="喜欢">${icon('heart')}</button>

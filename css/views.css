@@ -227,3 +227,12 @@ body.selecting .trow .t-act { display: none; }
   background: rgba(0, 0, 0, .55); color: #fff;
   font-variant-numeric: tabular-nums;
 }
+
+/* ---------- 搜索结果高亮 ----------
+   前景色继承文字本身：浅色主题下 --accent 偏深，直接当背景会压掉文字。 */
+mark {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+}

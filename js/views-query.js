@@ -26,6 +26,26 @@ export function matchSearch(t, q) {
   return norm(t.title).includes(q) || norm(t.artist).includes(q) || norm(t.album).includes(q);
 }
 
+/**
+ * 把文本里命中关键词的片段包成 <mark>（搜索结果高亮）。
+ * @param {string} text 原始文本
+ * @param {string} q 已经 norm 过（小写）的关键词；为空时原样转义返回
+ */
+export function highlight(text, q) {
+  const s = String(text ?? '');
+  if (!q) return esc(s);
+  const lower = s.toLowerCase();
+  let out = '';
+  let i = 0;
+  for (;;) {
+    const hit = lower.indexOf(q, i);
+    if (hit < 0) break;
+    out += esc(s.slice(i, hit)) + '<mark>' + esc(s.slice(hit, hit + q.length)) + '</mark>';
+    i = hit + q.length;
+  }
+  return out + esc(s.slice(i));
+}
+
 const numSort = (k) => (a, b) => ((a[k] ?? -1) - (b[k] ?? -1));
 
 export function sortTracks(list, key = prefs().sortKey, dir = prefs().sortDir) {
