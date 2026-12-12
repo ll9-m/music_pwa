@@ -487,6 +487,61 @@ export function useItems(items) {
   syncTheme();
 }
 
+/** 视频壁纸的选择器缩略图：抓第一帧缩到 THUMB_W。失败返回 null */
+function videoThumb(item) {
+  return new Promise((resolve) => {
+    const v = document.createElement('video');
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = 'auto';
+    let done = false;
+    const finish = (url) => {
+      if (done) return;
+      done = true;
+      try { v.removeAttribute('src'); v.load(); } catch { /* 忽略 */ }
+      resolve(url);
+    };
+    v.addEventListener('loadeddata', () => {
+      try {
+        const w = THUMB_W;
+        const h = Math.max(1, Math.round(w * (v.videoHeight || 9) / (v.videoWidth || 16)));
+        const c = new OffscreenCanvas(w, h);
+        c.getContext('2d').drawImage(v, 0, 0, w, h);
+        c.convertToBlob({ type: 'image/webp', quality: 0.8 })
+          .then((b) => finish(URL.createObjectURL(b)))
+          .catch(() => finish(null));
+      } catch { finish(null); }
+    }, { once: true });
+    v.addEventListener('error', () => finish(null), { once: true });
+    setTimeout(() => finish(null), 4000);
+    v.src = item.url;
+  });
+}
+
+/**
+ * 选择器打开时按需补齐缩略图（视频要解码一帧，不能在扫描时做，否则目录大会明显变慢）。
+ * 每张好了就回调一次；返回取消函数。
+ */
+export function requestThumbs(onReady) {
+  const queue = [];
+  state.items.forEach((it, i) => { if (it.kind === 'video' && !it.thumb) queue.push(i); });
+  let cancelled = false;
+  let running = 0;
+  const pump = () => {
+    while (!cancelled && running < 3 && queue.length) {
+      const i = queue.shift();
+      running++;
+      videoThumb(state.items[i]).then((url) => {
+        running--;
+        if (url && !cancelled) { state.items[i].thumb = url; onReady(i, url); }
+        pump();
+      });
+    }
+  };
+  pump();
+  return () => { cancelled = true; };
+}
+
 /** 直接跳到第 i 张（壁纸选择器用） */
 export function showIndex(i) {
   if (!state.items.length) return;

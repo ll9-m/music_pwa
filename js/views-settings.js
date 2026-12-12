@@ -29,6 +29,7 @@ const EQ_PRESETS = {  '自定义': null,
 
 // 壁纸选择器的展开状态：设置页每次重渲染都会重建，这里跨渲染保留
 let wpPickerOpen = false;
+let cancelThumbs = null;
 
 function eqPresetOf(gains) {
   for (const [name, g] of Object.entries(EQ_PRESETS)) {
@@ -306,6 +307,23 @@ export function renderSettings(ctx) {
     wallpaper.showIndex(Number(tile.dataset.i));
     ctx.renderContent();
   });
+  // 视频壁纸的预览帧按需生成（扫描时做会拖慢大目录），好了就把格子里的图标换成图
+  cancelThumbs?.();
+  cancelThumbs = wpPickerOpen && wp.count
+    ? wallpaper.requestThumbs((i, url) => {
+      const tile = wrap.querySelector(`#wpPicker .wp-tile[data-i="${i}"]`);
+      if (!tile) return;
+      tile.querySelector('.wp-kind')?.remove();
+      let img = tile.querySelector('img');
+      if (!img) {
+        img = document.createElement('img');
+        img.alt = '';
+        img.decoding = 'async';
+        tile.insertBefore(img, tile.firstChild);
+      }
+      img.src = url;
+    })
+    : null;
   // 文件夹
   wrap.querySelector('#btnPick').addEventListener('click', ctx.pickFolder);
   wrap.querySelector('#btnRescan').addEventListener('click', () => ctx.rescanAndRefresh(true));

@@ -201,9 +201,9 @@ body.selecting .trow .t-act { display: none; }
    缩略图用 lazy + async 解码：壁纸源常是 4K，几十张同时解码会卡住设置页。 */
 .wp-picker {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
   gap: 8px;
-  max-height: 232px; overflow-y: auto;
+  max-height: 340px; overflow-y: auto;
   margin: 2px 0 12px;
   padding: 4px;
 }
