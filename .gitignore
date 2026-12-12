@@ -15,6 +15,7 @@ node_modules/
 !.smoke/pb-wallpaper-btn-check.mjs
 !.smoke/folders-structure-check.mjs
 !.smoke/wp-video-thumb-check.mjs
+!.smoke/wp-buttons-check.mjs
 !.smoke/wp-picker-shot.mjs
 !.smoke/ambient-split-check.mjs
 !.smoke/wp-regular-check.mjs

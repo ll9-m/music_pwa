@@ -13,6 +13,8 @@ import * as views from './views.js';
 import { els, R, seekDragging, bindSeek, bindVol } from './np-shared.js';
 import { initPlaybar, updatePlaybar, updateBarState, updateBarVolume, updateBarTime } from './playbar.js';
 import { buildQueue, updateQueue, toggleQueue, isQueueOpen } from './np-queue.js';
+import * as wallpaper from './wallpaper.js';
+import { openWallpaperPicker } from './wallpaper-picker.js';
 
 export { toggleQueue, isQueueOpen };
 
@@ -96,7 +98,9 @@ function buildNP() {
               <button class="icon-btn small c-repeat" aria-label="循环模式">${icon('repeat')}</button>
               <span class="repeat-badge" hidden>1</span>
             </span>
-          </div>
+                      <button class="icon-btn small c-wallpaper-list" aria-label="选择壁纸" title="从列表里挑一张">${icon('image')}</button>
+            <button class="icon-btn small c-wallpaper-next" aria-label="下一张壁纸" title="切换到下一张壁纸">${icon('refresh')}</button>
+</div>
           <div class="np-extra">
             <button class="icon-btn small c-lyrics" aria-label="歌词">${icon('lyrics')}</button>
             <div class="vol"><button class="icon-btn small c-mute" aria-label="静音">${icon('volume')}</button><input type="range" id="vol" aria-label="音量" min="0" max="100" value="90"></div>
@@ -121,6 +125,14 @@ function buildNP() {
     toast(m === 'all' ? '列表循环' : m === 'one' ? '单曲循环' : '不循环');
   });
   np.querySelector('.c-mute').addEventListener('click', () => player.toggleMute());
+  np.querySelector('.c-wallpaper-list').addEventListener('click', () => openWallpaperPicker());
+  np.querySelector('.c-wallpaper-next').addEventListener('click', () => {
+    const s = wallpaper.snapshot();
+    if (!s.count) { toast('还没有壁纸：设置 → 壁纸背景里选一个文件夹'); return; }
+    if (!s.on) { toast('壁纸背景没开：设置 → 壁纸背景 → 用壁纸当背景'); return; }
+    wallpaper.nextItem();
+    toast(`壁纸 ${wallpaper.snapshot().index + 1} / ${s.count}`);
+  });
   np.querySelector('.c-lyrics').addEventListener('click', () => toggleLyrics());
   bindSeek(np.querySelector('#seek'));
   bindVol(np.querySelector('#vol'));

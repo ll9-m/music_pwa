@@ -15,6 +15,7 @@ import { BACKUP_SCHEMA, trackIdOf, metaKeyOf, buildBackup, parseBackup } from '.
 import * as art from './art.js';
 import * as ambient from './ambient.js';
 import * as wallpaper from './wallpaper.js';
+import { openWallpaperPicker } from './wallpaper-picker.js';
 import * as tint from './tint.js';
 import * as pbSpectrum from './pb-spectrum.js';
 
@@ -26,10 +27,6 @@ const EQ_PRESETS = {  '自定义': null,
   '电子': [4, 2, 0, 2, 4],
   '摇滚': [5, 2, -1, 2, 5],
 };
-
-// 壁纸选择器的展开状态：设置页每次重渲染都会重建，这里跨渲染保留
-let wpPickerOpen = false;
-let cancelThumbs = null;
 
 function eqPresetOf(gains) {
   for (const [name, g] of Object.entries(EQ_PRESETS)) {
@@ -130,16 +127,9 @@ export function renderSettings(ctx) {
         <div style="display:flex;gap:8px">
           <button class="btn ghost small" id="btnWpPrev" ${wp.count > 1 ? '' : 'disabled style="opacity:.5"'}>上一张</button>
           <button class="btn ghost small" id="btnWpNext" ${wp.count > 1 ? '' : 'disabled style="opacity:.5"'}>下一张</button>
-          <button class="btn ghost small" id="btnWpGrid" ${wp.count ? '' : 'disabled style="opacity:.5"'}>${wpPickerOpen ? '收起列表' : '选择壁纸'}</button>
+          <button class="btn ghost small" id="btnWpGrid" ${wp.count ? '' : 'disabled style="opacity:.5"'}>选择壁纸</button>
         </div>
       </div>
-      ${wpPickerOpen && wp.count ? `<div class="wp-picker" id="wpPicker">${wp.items.map((it, i) => `
-        <button class="wp-tile ${i === wp.index ? 'on' : ''}" data-i="${i}" title="${esc(it.title || ('第 ' + (i + 1) + ' 张'))}">
-          ${it.kind === 'image' && (it.thumb || it.url)
-            ? `<img src="${esc(it.thumb || it.url)}" alt="" loading="lazy" decoding="async">`
-            : `<span class="wp-kind">${it.kind === 'video' ? icon('play') : '网页'}</span>`}
-          <span class="wp-n">${i + 1}</span>
-        </button>`).join('')}</div>` : ''}
       <div class="set-row"><div class="lab"><span>用 Steam 壁纸引擎时，请选择它的创意工坊目录（如 <code>D:\\steam\\steamapps\\workshop\\content\\431960</code>）；普通文件夹也可以：里面的图片、视频各自成一张，文件夹里有 <code>index.html</code>（或任意 <code>.html</code>）时会被当成网页壁纸播放。文件只在本地读取，不会上传。</span></div></div>
     </div>
 
@@ -297,33 +287,7 @@ export function renderSettings(ctx) {
     wallpaper.nextItem();
     ctx.renderContent();
   });
-  wrap.querySelector('#btnWpGrid').addEventListener('click', () => {
-    wpPickerOpen = !wpPickerOpen;
-    ctx.renderContent();
-  });
-  wrap.querySelector('#wpPicker')?.addEventListener('click', (e) => {
-    const tile = e.target.closest('.wp-tile');
-    if (!tile) return;
-    wallpaper.showIndex(Number(tile.dataset.i));
-    ctx.renderContent();
-  });
-  // 视频壁纸的预览帧按需生成（扫描时做会拖慢大目录），好了就把格子里的图标换成图
-  cancelThumbs?.();
-  cancelThumbs = wpPickerOpen && wp.count
-    ? wallpaper.requestThumbs((i, url) => {
-      const tile = wrap.querySelector(`#wpPicker .wp-tile[data-i="${i}"]`);
-      if (!tile) return;
-      tile.querySelector('.wp-kind')?.remove();
-      let img = tile.querySelector('img');
-      if (!img) {
-        img = document.createElement('img');
-        img.alt = '';
-        img.decoding = 'async';
-        tile.insertBefore(img, tile.firstChild);
-      }
-      img.src = url;
-    })
-    : null;
+  wrap.querySelector('#btnWpGrid').addEventListener('click', () => openWallpaperPicker());
   // 文件夹
   wrap.querySelector('#btnPick').addEventListener('click', ctx.pickFolder);
   wrap.querySelector('#btnRescan').addEventListener('click', () => ctx.rescanAndRefresh(true));
