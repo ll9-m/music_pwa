@@ -12,6 +12,7 @@ node_modules/
 !.smoke/wp-prevnext-check.mjs
 !.smoke/wp-picker-check.mjs
 !.smoke/wp-web-toggle-check.mjs
+!.smoke/pb-wallpaper-btn-check.mjs
 !.smoke/ambient-split-check.mjs
 !.smoke/wp-regular-check.mjs
 !.smoke/wp-tile-check.mjs

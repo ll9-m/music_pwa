@@ -9,6 +9,7 @@ import * as art from './art.js';
 import * as views from './views.js';
 import { els, R, seekDragging, bindSeek, bindVol } from './np-shared.js';
 import { toggleQueue } from './np-queue.js';
+import * as wallpaper from './wallpaper.js';
 
 // 由 np.js 注入：这两个动作属于全屏页（打开全屏、切换歌词显示）
 let openNP = () => {};
@@ -56,6 +57,7 @@ function buildPlaybar() {
           <button class="icon-btn small c-repeat" aria-label="循环模式" title="循环模式 (R)">${icon('repeat')}</button>
           <span class="repeat-badge" hidden>1</span>
         </span>
+        <button class="icon-btn small c-wallpaper" aria-label="切换壁纸" title="切换到下一张壁纸">${icon('image')}</button>
       </div>
       <div class="pb-seek">
         <time class="t-cur">0:00</time>
@@ -96,6 +98,15 @@ function buildPlaybar() {
   m.querySelector('.c-mute').addEventListener('click', () => player.toggleMute());
   m.querySelector('.c-queue').addEventListener('click', () => toggleQueue());
   m.querySelector('.c-lyrics').addEventListener('click', () => toggleLyrics());
+  // 壁纸切换：壁纸没开时给提示而不是静默无反应
+  m.querySelector('.c-wallpaper').addEventListener('click', () => {
+    const s = wallpaper.snapshot();
+    if (!s.count) { toast('还没有壁纸：设置 → 壁纸背景里选一个文件夹'); return; }
+    if (!s.on) { toast('壁纸背景没开：设置 → 壁纸背景 → 用壁纸当背景'); return; }
+    wallpaper.nextItem();
+    const after = wallpaper.snapshot();
+    toast(`壁纸 ${after.index + 1} / ${after.count}`);
+  });
 
   bindSeek(m.querySelector('#pbSeek'));
   bindVol(m.querySelector('#pbVol'));

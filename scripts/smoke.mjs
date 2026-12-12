@@ -14,6 +14,7 @@ const CHECKS = [
   ['列表键盘导航', '.smoke/list-keynav-check.mjs', false],
   ['播放列表拖拽排序', '.smoke/playlist-drag-check.mjs', false],
   ['壁纸上一张 / 下一张', '.smoke/wp-prevnext-check.mjs', false],
+  ['播放条切换壁纸按钮', '.smoke/pb-wallpaper-btn-check.mjs', false],
   ['壁纸选择器', '.smoke/wp-picker-check.mjs', false],
   ['网页壁纸开关', '.smoke/wp-web-toggle-check.mjs', false],
   ['海面渲染与混色', '.smoke/ambient-split-check.mjs', false],
