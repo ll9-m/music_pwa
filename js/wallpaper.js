@@ -89,11 +89,12 @@ async function makeThumb(file) {
   }
 }
 
-async function addItem(files, fh, kind, title) {
+async function addItem(files, fh, kind, title, dirRel) {
   if (state.items.length >= MAX_ITEMS) return;
   try {
     const file = await fh.getFile();
-    const item = { title: title || fh.name, kind, url: URL.createObjectURL(file) };
+    const id = dirRel ? dirRel + '/' + fh.name : fh.name;   // 稳定的条目标识，播放列表靠它记顺序
+    const item = { id, title: title || fh.name, kind, url: URL.createObjectURL(file) };
     if (kind === 'image') {
       const thumb = await makeThumb(file);
       if (thumb) item.thumb = URL.createObjectURL(thumb);
@@ -122,14 +123,14 @@ async function scanDir(dir) {
       if (!chosen) { state.skipped++; return; }   // 场景类等放不了的条目：跳过，不拿预览图凑数
       if (chosen.kind === 'web') {
         if (webSupported() && prefs().wallpaperWebOn && files.some((e) => e.name === chosen.name)) {
-          state.items.push({ title: chosen.title || rel || '网页壁纸', kind: 'web', rel, entry: chosen.name });
+          state.items.push({ id: rel ? rel + '/' + chosen.name : chosen.name, title: chosen.title || rel || '网页壁纸', kind: 'web', rel, entry: chosen.name });
         } else {
           state.skipped++;
         }
         return;
       }
       const fh = files.find((e) => e.name === chosen.name);
-      if (fh) await addItem(files, fh, chosen.kind, chosen.title);
+      if (fh) await addItem(files, fh, chosen.kind, chosen.title, rel);
       else state.skipped++;
       return;   // 条目目录不再往里挖（否则预览图和主文件会被当成两张）
     }
@@ -138,7 +139,7 @@ async function scanDir(dir) {
     const all = pickAll(files.map((e) => e.name));
     for (const it of all) {
       const fh = files.find((e) => e.name === it.name);
-      if (fh) await addItem(files, fh, it.kind, it.title);
+      if (fh) await addItem(files, fh, it.kind, it.title, rel);
       if (state.items.length >= MAX_ITEMS) return;
     }
     // 普通目录里的网页也能当壁纸：index.html（或第一个 .html）交给 iframe 播放。
@@ -147,7 +148,7 @@ async function scanDir(dir) {
     if (web) {
       if (webSupported() && prefs().wallpaperWebOn) {
         const title = web.replace(/\.html?$/i, '') || rel || '网页壁纸';
-        state.items.push({ title, kind: 'web', rel, entry: web });
+        state.items.push({ id: rel ? rel + '/' + web : web, title, kind: 'web', rel, entry: web });
       } else {
         state.skipped++;   // 没有安全上下文 / Service Worker 时网页壁纸放不了
       }
@@ -314,33 +315,50 @@ function showItem(i) {
   }
 }
 
+/** 当前轮播顺序（items 下标）：播放列表非空就按它，否则全部壁纸 */
+export function playOrder() {
+  const ids = prefs().wallpaperPlaylist;
+  if (Array.isArray(ids) && ids.length) {
+    const list = [];
+    for (const id of ids) {
+      const i = state.items.findIndex((it) => it.id === id);
+      if (i >= 0) list.push(i);
+    }
+    if (list.length) return list;
+  }
+  return state.items.map((_, i) => i);
+}
+
 export function nextItem() {
   clearTimeout(state.timer);
   state.timer = 0;
-  if (!state.items.length) return;
-  let i;
+  const order = playOrder();
+  if (!order.length) return;
+  let next;
   if (prefs().wallpaperMode === 'shuffle') {
-    do { i = Math.floor(Math.random() * state.items.length); }
-    while (state.items.length > 1 && i === state.index);
+    do { next = order[Math.floor(Math.random() * order.length)]; }
+    while (order.length > 1 && next === state.index);
   } else {
-    i = (state.index + 1) % state.items.length;
+    const pos = order.indexOf(state.index);
+    next = order[(pos + 1) % order.length];   // pos 为 -1 时回到第一张
   }
-  showItem(i);
+  showItem(next);
 }
 
-/** 手动上一张（顺序 / 随机两种播放顺序都支持） */
 export function prevItem() {
   clearTimeout(state.timer);
   state.timer = 0;
-  if (!state.items.length) return;
-  let i;
+  const order = playOrder();
+  if (!order.length) return;
+  let next;
   if (prefs().wallpaperMode === 'shuffle') {
-    do { i = Math.floor(Math.random() * state.items.length); }
-    while (state.items.length > 1 && i === state.index);
+    do { next = order[Math.floor(Math.random() * order.length)]; }
+    while (order.length > 1 && next === state.index);
   } else {
-    i = (state.index - 1 + state.items.length) % state.items.length;
+    const pos = order.indexOf(state.index);
+    next = pos < 0 ? order[order.length - 1] : order[(pos - 1 + order.length) % order.length];
   }
-  showItem(i);
+  showItem(next);
 }
 
 function hideLayer() {
@@ -563,7 +581,9 @@ export function snapshot() {
     on: !!prefs().wallpaperOn,
     hasDir: !!state.dir || !!state.pending,
     // 选择器要用：每张的标题、类型与缩略图地址（web 条目没有地址）
-    items: state.items.map((it) => ({ title: it.title || '', kind: it.kind, url: it.url || null, thumb: it.thumb || null })),
+    items: state.items.map((it) => ({ id: it.id || '', title: it.title || '', kind: it.kind, url: it.url || null, thumb: it.thumb || null })),
+    playCount: playOrder().length,
+    playlist: (Array.isArray(prefs().wallpaperPlaylist) ? prefs().wallpaperPlaylist : []).slice(),
   };
 }
 

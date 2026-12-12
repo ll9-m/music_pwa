@@ -23,6 +23,7 @@ export const DEFAULTS = {
   wallpaperMode: 'sequence', // sequence | shuffle
   wallpaperInterval: 30,     // 秒（图片停留时长；定时切换模式下所有壁纸都按它算）
   wallpaperSwitch: 'timer',  // timer（到点就换；视频短于间隔会循环播到点） | video-end（视频播完再换）
+  wallpaperPlaylist: [],    // 壁纸播放列表（条目标识数组，按此顺序轮播；空 = 全部）
   wallpaperWebOn: true,        // 把壁纸文件夹里的 .html 当网页壁纸播放（脚本跑在本应用同源里）
   wallpaperFit: 'blur',      // blur（不放大+模糊填充） | contain（完整显示） | cover（铺满裁切）
 };

@@ -1,6 +1,8 @@
 // Service Worker：预缓存应用外壳，离线可用（音乐文件本身通过 File System Access 读取，不走网络）
 // 缓存版本号：改动任何被缓存的资源后必须 +1，否则用户会继续用旧缓存
 // 版本历史（只留最近几条，完整记录见 git log）：
+//   v59 壁纸播放列表（自定义顺序 / 加入移出）
+//   v58 「检查更新」改为比对版本号；sw.js 自身不再进缓存
 //   v57 壁纸选择器改为弹窗，播放条/大屏页都能打开
 //   v56 壁纸选择器：视频预览帧 + 格子放大
 //   v55 文件夹页根层级只列文件夹
@@ -33,7 +35,7 @@
 //   v28 壁纸播放：切换方式（播完/定时）与填充方式（不放大/完整/铺满）
 //   v27 壁纸背景：液态玻璃主题可改用本地壁纸文件夹的图片/视频当背景
 //   v26 质量整改：元数据解析修正、扫描授权超时、状态一致性、渲染性能与代码精简
-const CACHE = 'local-music-pwa-v57';
+const CACHE = 'local-music-pwa-v59';
 const PREFIX = 'local-music-pwa-';   // 只清理本应用的缓存：同域可能还有别的站点
 const ASSETS = [
   './',
@@ -83,6 +85,11 @@ const ASSETS = [
   './icons/maskable-192.png',
   './icons/maskable-512.png',
 ];
+
+// 页面发现新旧版本不一致时，可以让还在等待的 worker 立刻接管
+self.addEventListener('message', (e) => {
+  if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting();
+});
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
@@ -209,6 +216,9 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(wpServe(req, new URL(req.url)));
     return;
   }
+  // sw.js 自身绝不能进缓存：页面的「检查更新」要读它的版本号，
+  // 一旦走了 stale-while-revalidate，读到的永远是旧版本，就永远报「已是最新」
+  if (new URL(req.url).pathname.endsWith('/sw.js')) return;
   // 导航请求：网络优先，失败回退缓存（保证更新及时 + 离线可用）
   if (req.mode === 'navigate') {
     e.respondWith(

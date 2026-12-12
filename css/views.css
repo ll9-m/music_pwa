@@ -265,3 +265,37 @@ mark {
 .wp-dlg-now { font-size: 12px; color: var(--text3); font-variant-numeric: tabular-nums; margin-left: auto; }
 /* 弹窗里可以比设置页内联时更高 */
 .wp-dialog .wp-picker { max-height: min(56vh, 520px); }
+
+/* ---------- 壁纸选择器：格子 + 加入播放列表 ---------- */
+.wp-cell { position: relative; }
+.wp-cell .wp-tile { width: 100%; height: 100%; }
+.wp-add {
+  position: absolute; right: 4px; top: 4px; z-index: 1;
+  width: 24px; height: 24px; border-radius: 8px;
+  display: grid; place-items: center;
+  font-size: 14px; line-height: 1;
+  background: rgba(0, 0, 0, .58); color: #fff;
+  border: 1px solid rgba(255, 255, 255, .28);
+}
+.wp-add:hover { background: rgba(0, 0, 0, .74); }
+.wp-cell.in .wp-add { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+
+/* ---------- 壁纸播放列表页签 ---------- */
+.wp-tabs { flex: none; }
+.wp-tabs button { font-size: 12.5px; padding: 5px 12px; }
+.wp-plist { max-height: min(56vh, 520px); overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.wp-plist-hint { font-size: 12.5px; color: var(--text3); padding: 2px 4px 6px; }
+.wp-prow {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 8px; border-radius: 9px;
+  border: 1px solid var(--border-soft); background: var(--row-hover);
+}
+.wp-prow-n { font-size: 12px; color: var(--text3); width: 18px; text-align: right; font-variant-numeric: tabular-nums; flex: none; }
+.wp-prow-thumb {
+  width: 44px; height: 27px; border-radius: 6px; overflow: hidden; flex: none;
+  display: grid; place-items: center; background: var(--accent-weak); color: var(--text3);
+}
+.wp-prow-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wp-prow-thumb .wp-kind svg { width: 14px; height: 14px; }
+.wp-prow-thumb .wp-kind { font-size: 10px; }
+.wp-prow-title { flex: 1; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

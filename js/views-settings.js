@@ -123,7 +123,7 @@ export function renderSettings(ctx) {
           <option value="shuffle" ${p.wallpaperMode === 'shuffle' ? 'selected' : ''}>随机</option>
         </select>
       </div>
-      <div class="set-row"><div class="lab"><b>手动切换</b><span id="wpNow">${wp.count ? `当前第 ${wp.index + 1} / ${wp.count} 张` : '尚未载入壁纸'}（开启壁纸并切到液态玻璃主题后可见）</span></div>
+      <div class="set-row"><div class="lab"><b>手动切换</b><span id="wpNow">${wp.count ? `当前第 ${wp.index + 1} / ${wp.count} 张` : '尚未载入壁纸'}${wp.playCount && wp.playCount < wp.count ? ` · 播放列表 ${wp.playCount} 张` : ''}（开启壁纸并切到液态玻璃主题后可见）</span></div>
         <div style="display:flex;gap:8px">
           <button class="btn ghost small" id="btnWpPrev" ${wp.count > 1 ? '' : 'disabled style="opacity:.5"'}>上一张</button>
           <button class="btn ghost small" id="btnWpNext" ${wp.count > 1 ? '' : 'disabled style="opacity:.5"'}>下一张</button>
@@ -431,22 +431,34 @@ export function renderSettings(ctx) {
   });
   // 数据
   wrap.querySelector('#btnUpdate').addEventListener('click', async () => {
-    if (!('serviceWorker' in navigator)) { toast('当前环境不支持 Service Worker'); return; }
+    if (!('serviceWorker' in navigator) || !('caches' in window)) { toast('当前环境不支持 Service Worker'); return; }
     const reg = await navigator.serviceWorker.getRegistration();
     if (!reg) { toast('Service Worker 未注册（首次访问稍后再试）'); return; }
-    let found = false;
-    const onUpdateFound = () => { found = true; };
-    reg.addEventListener('updatefound', onUpdateFound);
-    // 新 SW 接管页面时 main.js 会自动刷新（给下载/安装留 20s 窗口）
+
+    // 直接读服务器上 sw.js 的缓存版本号来比对：比等 updatefound 可靠
+    // （它可能来不及在时间窗内触发，或者新版本已经装好、正在排队等接管）
+    let remote = '';
+    try {
+      const res = await fetch('sw.js', { cache: 'no-store' });
+      if (!res.ok) throw new Error(String(res.status));
+      remote = (/const CACHE = '([^']+)'/.exec(await res.text()) || [])[1] || '';
+    } catch {
+      toast('检查失败：网络不可用');
+      return;
+    }
+    if (!remote) { toast('检查失败：读不到版本号'); return; }
+    // 页面知道自己这份 HTML 的缓存版本（index.html 里挂到 window 上）；
+    // 服务器版本与它一致就是最新，不一致就确实有新版本——比看「缓存里有没有」更准
+    const local = window.__appCache || '';
+    const upToDate = local ? remote === local : (await caches.keys()).includes(remote);
+    if (upToDate) { toast('已是最新版本'); return; }
+
+    toast('发现新版本，正在更新…');
+    // 新 SW 接管页面时 index.html 里的 controllerchange 会刷新（给下载/安装留 30s 窗口）
     window.__updateReady = true;
-    setTimeout(() => { window.__updateReady = false; }, 20000);
-    toast('正在检查更新…');
-    try { await reg.update(); } catch { /* 网络失败保持现状 */ }
-    setTimeout(() => {
-      reg.removeEventListener('updatefound', onUpdateFound);
-      if (!found) toast('已是最新版本');
-      else toast('发现新版本，正在下载，完成后自动刷新');
-    }, 800);
+    setTimeout(() => { window.__updateReady = false; }, 30000);
+    try { await reg.update(); } catch { /* 下面再看有没有在等待的 worker */ }
+    if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
   });
   wrap.querySelector('#btnClearStats').addEventListener('click', async () => {
     if (!(await confirmDialog('清除播放统计', '将重置所有歌曲的播放次数与最近播放时间。', '清除'))) return;
