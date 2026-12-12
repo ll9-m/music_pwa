@@ -337,6 +337,16 @@ function detailActions(rels) {
   actions.querySelector('#aShuffle').addEventListener('click', () => player.playShuffled(rels));
 }
 
+/** 根目录下散装歌曲的合成条目：根层级只列文件夹，散装歌收在这里，点开才看得到 */
+function rootRow(count) {
+  const row = document.createElement('div');
+  row.className = 'arow';
+  row.innerHTML = `<div class="avatar" style="background:${gradFor('__root__')}">${icon('folder')}</div>
+    <div style="flex:1;min-width:0"><div class="name">根目录</div><div class="sub">${count} 首</div></div>${icon('back')}`;
+  row.addEventListener('click', () => { nav.detail = { type: 'folder', path: '', key: '__root__', title: '根目录' }; render(); });
+  return row;
+}
+
 export function renderFolders() {
   const q = norm(nav.search);
   const frag = document.createDocumentFragment();
@@ -348,36 +358,44 @@ export function renderFolders() {
   if (!scanner.hasSource()) { frag.appendChild(scanner.pendingRootCount() ? reconnectSource() : emptySource()); contentEl.appendChild(frag); return; }
 
   const { dirs, items } = folderEntries('');
-  // 搜索：目录按显示名过滤，根目录下的曲目按标题 / 歌手 / 专辑过滤
+  // 搜索：目录按显示名过滤，根目录下的散装歌按标题 / 歌手 / 专辑过滤
   const shownDirs = q ? dirs.filter(([path]) => norm(folderDisplayName(path)).includes(q)) : dirs;
-  const shownItems = q ? items.filter(t => matchSearch(t, q)) : items;
-  setListContext(shownItems.map(t => t.rel));
-  if (!shownDirs.length && !shownItems.length) {
+  const loose = q ? items.filter(t => matchSearch(t, q)) : items;
+  setListContext([]);
+  if (!shownDirs.length && !loose.length) {
     frag.appendChild(emptyList(q ? '没有匹配的文件或文件夹' : '没有找到音乐文件'));
     contentEl.appendChild(frag);
     return;
   }
 
-  if (shownDirs.length) {
-    const dirList = document.createElement('div');
-    dirList.className = 'track-list';
-    shownDirs.sort((a, b) => collator.compare(folderDisplayName(a[0]), folderDisplayName(b[0])));
-    for (const [child, count] of shownDirs) dirList.appendChild(folderRow(child, count));
-    frag.appendChild(dirList);
-  }
+  // 根层级只列文件夹：散装歌不直接铺在这里（否则一打开就是一长串歌曲）
+  const dirList = document.createElement('div');
+  dirList.className = 'track-list';
+  shownDirs.sort((a, b) => collator.compare(folderDisplayName(a[0]), folderDisplayName(b[0])));
+  for (const [child, count] of shownDirs) dirList.appendChild(folderRow(child, count));
+  if (loose.length) dirList.appendChild(rootRow(loose.length));
+  frag.appendChild(dirList);
   contentEl.appendChild(frag);
-  if (shownItems.length) {
-    const listEl = document.createElement('div');
-    listEl.className = 'track-list';
-    contentEl.appendChild(listEl);
-    const chunk = makeChunkList(listEl, renderTrackRow);
-    chunk.reset(sortTracks(shownItems));
-    bindListEvents(listEl);
-  }
 }
 
 export function renderFolderDetail() {
   const d = nav.detail;
+  // 根目录合成条目：只列根目录下的散装歌，不再把子文件夹带出来
+  if (d.key === '__root__') {
+    const items = folderEntries('').items;
+    const rels = items.map(t => t.rel);
+    setListContext(rels);
+    detailHead({ kind: '文件夹', title: '根目录', icon: 'folder', grad: gradFor('__root__'), meta: `${rels.length} 首` });
+    detailActions(rels);
+    if (!rels.length) { contentEl.appendChild(emptyList('文件夹为空')); return; }
+    const listEl = document.createElement('div');
+    listEl.className = 'track-list';
+    contentEl.appendChild(listEl);
+    const chunk = makeChunkList(listEl, renderTrackRow);
+    chunk.reset(sortTracks(items));
+    bindListEvents(listEl);
+    return;
+  }
   const { dirs, items } = folderEntries(d.path);
   const relsUnder = tracks
     .filter(t => { const dd = dirOf(t.rel); return dd === d.path || dd.startsWith(d.path + '/'); })

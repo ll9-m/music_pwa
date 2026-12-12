@@ -320,7 +320,7 @@ const CHECKS = [
   {
     id: 'B3', file: 'js/views-settings.js', desc: '设置页提供播放条频谱开关，且版本文案已更新',
     test: (s) => /id="swBarSpec"/.test(s) && /setPref\('barSpectrumOn'/.test(s) && /pbSpectrum\.sync\(\)/.test(s)
-      && /APP_VERSION = '1\.4\.5'/.test(read('js/views.js')),
+      && /APP_VERSION = '1\.4\.6'/.test(read('js/views.js')),
   },
 ];
 
