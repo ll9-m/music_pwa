@@ -59,7 +59,7 @@ function buildPlaybar() {
       </div>
       <div class="pb-seek">
         <time class="t-cur">0:00</time>
-        <input type="range" class="seek" id="pbSeek" min="0" max="1000" value="0" step="1">
+        <input type="range" class="seek" id="pbSeek" aria-label="播放进度" min="0" max="1000" value="0" step="1">
         <time class="t-dur">0:00</time>
       </div>
     </div>
@@ -68,7 +68,7 @@ function buildPlaybar() {
       <button class="icon-btn small c-queue" aria-label="播放队列">${icon('queue')}</button>
       <div class="vol">
         <button class="icon-btn small c-mute" aria-label="静音">${icon('volume')}</button>
-        <input type="range" id="pbVol" min="0" max="100" value="90">
+        <input type="range" id="pbVol" aria-label="音量" min="0" max="100" value="90">
       </div>
       <button class="icon-btn small c-expand" aria-label="正在播放">${icon('expand')}</button>
     </div>

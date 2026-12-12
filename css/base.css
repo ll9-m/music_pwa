@@ -48,8 +48,9 @@ time, .t-dur, .num { font-variant-numeric: tabular-nums; font-feature-settings: 
   --row-hover: rgba(35,38,43,.045);
   --row-active: rgba(35,38,43,.08);
   --text: #23262b;
-  --text2: #6c7178;
-  --text3: #9ba0a8;
+  /* 辅助文字也要够得着 4.5:1：原来的 #9ba0a8 在浅色底上只有 2.43:1 */
+  --text2: #5c6168;
+  --text3: #6c7178;
   --accent: #2e6b5e;
   --accent-weak: rgba(46,107,94,.10);
   --on-accent: #ffffff;
@@ -75,7 +76,7 @@ html[data-theme="dark"] {
   --row-active: rgba(255,255,255,.09);
   --text: #e7e9ec;
   --text2: #a2a7ae;
-  --text3: #6e737b;
+  --text3: #7d828a;
   --accent: #6fbba6;
   --accent-weak: rgba(111,187,166,.14);
   --on-accent: #0e1512;
@@ -105,7 +106,7 @@ html[data-theme="glass"] {
   --row-active: rgba(120, 235, 200, .14);
   --text: #d8f5eb;
   --text2: rgba(198, 238, 226, .72);
-  --text3: rgba(176, 222, 211, .47);
+  --text3: rgba(176, 222, 211, .55);
   --accent: #46e6b0;
   --accent-weak: rgba(70, 230, 176, .16);
   --on-accent: #03130d;

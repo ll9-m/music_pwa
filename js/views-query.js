@@ -123,7 +123,7 @@ export function mountSearch(head, placeholder, onChange, opts = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'search-wrap';
   if (opts.style) wrap.style.cssText = opts.style;
-  wrap.innerHTML = `${icon('search')}<input placeholder="${esc(placeholder)}" value="${esc(nav.search)}"><button class="clear" ${nav.search ? '' : 'hidden'}>${icon('x')}</button>`;
+  wrap.innerHTML = `${icon('search')}<input placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" value="${esc(nav.search)}"><button class="clear" ${nav.search ? '' : 'hidden'}>${icon('x')}</button>`;
   if (opts.before) head.insertBefore(wrap, opts.before);
   else head.appendChild(wrap);
   const input = wrap.querySelector('input');

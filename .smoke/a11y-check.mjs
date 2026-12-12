@@ -71,10 +71,15 @@ const contrast = `(() => {
   const cs = getComputedStyle(document.documentElement);
   const v = (k) => cs.getPropertyValue(k).trim();
   const parse = (s) => {
+    if (/^#/.test(s)) {
+      const h = s.length === 4 ? s.slice(1).split('').map(c => c + c).join('') : s.slice(1);
+      return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
+    }
     const m = s.match(/rgba?\\(([^)]+)\\)/);
     if (!m) return null;
     const p = m[1].split(/[\\s,\\/]+/).filter(Boolean).map(Number);
-    return [p[0], p[1], p[2]];
+    const a = p[3] === undefined ? 1 : p[3];
+    return [p[0], p[1], p[2], a];
   };
   const lum = ([r, g, b]) => {
     const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
@@ -84,8 +89,12 @@ const contrast = `(() => {
   const bg = parse(v('--bg'));
   const out = {};
   for (const k of ['--text', '--text2', '--text3', '--accent']) {
-    const c = parse(v(k));
-    out[k] = c && bg ? Math.round(ratio(c, bg) * 100) / 100 : null;
+    let c = parse(v(k));
+    if (!c || !bg) { out[k] = null; continue; }
+    // 半透明文字要按实际叠在背景上的颜色算
+    const a = c[3] === undefined ? 1 : c[3];
+    if (a < 1) c = [0, 1, 2].map(i => Math.round(c[i] * a + bg[i] * (1 - a)));
+    out[k] = Math.round(ratio(c, bg) * 100) / 100;
   }
   return JSON.stringify(out);
 })()`;

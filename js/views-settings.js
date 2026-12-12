@@ -214,6 +214,21 @@ export function renderSettings(ctx) {
   `;
   contentEl.appendChild(wrap);
 
+  // 可访问名称：开关 / 下拉 / 滑块的可见标签在旁边的 .lab 里，程序上没有关联，
+  // 读屏软件只会念「复选框」。这里按所在行把标签补到控件上。
+  for (const row of wrap.querySelectorAll('.set-row')) {
+    const label = row.querySelector('.lab b')?.textContent?.trim();
+    if (!label) continue;
+    for (const el of row.querySelectorAll('.switch input, select.input, input[type="range"]')) {
+      if (!el.getAttribute('aria-label')) el.setAttribute('aria-label', label);
+    }
+  }
+  for (const band of wrap.querySelectorAll('.eq-band')) {
+    const inp = band.querySelector('input');
+    const hz = band.querySelector('span')?.textContent?.trim();
+    if (inp && hz) inp.setAttribute('aria-label', `均衡器 ${hz}`);
+  }
+
   // 主题
   wrap.querySelector('#themeSeg').addEventListener('click', (e) => {
     const b = e.target.closest('[data-t]');

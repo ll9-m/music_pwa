@@ -84,7 +84,7 @@ function buildNP() {
           <div class="np-album"></div>
           <div class="np-seek">
             <time id="tCur">0:00</time>
-            <input type="range" class="seek" id="seek" min="0" max="1000" value="0" step="1">
+            <input type="range" class="seek" id="seek" aria-label="播放进度" min="0" max="1000" value="0" step="1">
             <time id="tDur">0:00</time>
           </div>
           <div class="np-controls">
@@ -99,7 +99,7 @@ function buildNP() {
           </div>
           <div class="np-extra">
             <button class="icon-btn small c-lyrics" aria-label="歌词">${icon('lyrics')}</button>
-            <div class="vol"><button class="icon-btn small c-mute" aria-label="静音">${icon('volume')}</button><input type="range" id="vol" min="0" max="100" value="90"></div>
+            <div class="vol"><button class="icon-btn small c-mute" aria-label="静音">${icon('volume')}</button><input type="range" id="vol" aria-label="音量" min="0" max="100" value="90"></div>
           </div>
         </div>
         <div class="np-lyrics"><div class="lrc-empty">暂无歌词</div></div>
