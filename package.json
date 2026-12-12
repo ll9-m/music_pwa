@@ -7,6 +7,8 @@
     "start": "node server.js",
     "icons": "node scripts/gen-icons.js",
     "test": "node scripts/test-sw-assets.mjs && node scripts/test-lyrics.mjs && node scripts/test-wallpaper.mjs && node scripts/test-views-query.mjs && node scripts/test-invariants.mjs && node scripts/test-metadata.js",
+    "smoke": "node scripts/smoke.mjs",
+    "smoke:quick": "node scripts/smoke.mjs --quick",
     "test:sw": "node scripts/test-sw-assets.mjs",
     "test:lyrics": "node scripts/test-lyrics.mjs",
     "test:wallpaper": "node scripts/test-wallpaper.mjs",

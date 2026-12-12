@@ -19,7 +19,7 @@ import { initList, destroyChunkLists, releaseArtPlaceholders, loadVisibleArt, up
 import { initPages, renderSongs, renderAlbums, renderAlbumDetail, renderArtists, renderArtistDetail, renderFolders, renderFolderDetail, renderStats, renderSmartDetail, renderPlaylists, renderPlaylistDetail, renderSearch } from './views-pages.js';
 import { renderSettings as renderSettingsPage } from './views-settings.js';
 
-export const APP_VERSION = '1.4.2';
+export const APP_VERSION = '1.4.3';
 export { nav };
 
 let deferredPrompt = null;

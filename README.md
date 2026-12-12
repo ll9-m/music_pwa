@@ -94,6 +94,13 @@ npm run test:lyrics # 单独跑歌词解析
 `.smoke/` 里是无依赖的 headless Edge + CDP 验证脚本（需先 `node server.js`）：
 
 ```bash
+npm run smoke        # 依次跑全部浏览器检查并汇总（启动 / 视图 / 交互 / 播放器 / 搜索 / 键盘 / 壁纸 / 海面）
+npm run smoke:quick  # 只跑最核心的三项（启动 / 各视图渲染 / 列表交互）
+```
+
+也可以单独跑某一项：
+
+```bash
 node .smoke/views-smoke.mjs          # 逐个视图渲染，输出节点数与各类计数
 node .smoke/views-interact-smoke.mjs # 列表交互：播放 / 喜欢 / 菜单 / 多选 / 搜索
 node .smoke/np-smoke.mjs             # 播放条 / 全屏页 / 队列抽屉
