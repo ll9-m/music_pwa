@@ -659,9 +659,15 @@ export function renderSearch() {
   }
   const artists = [...artistMap.values()].sort((x, y) => collator.compare(x.name, y.name));
 
+  // ---- 文件夹 ----
+  // 顶层目录按显示名匹配，与文件夹页的搜索规则一致
+  const folders = folderEntries('').dirs
+    .filter(([path]) => norm(folderDisplayName(path)).includes(q))
+    .sort((a, b) => collator.compare(folderDisplayName(a[0]), folderDisplayName(b[0])));
+
   contentEl.appendChild(frag);
 
-  if (!songs.length && !albums.length && !artists.length) {
+  if (!songs.length && !albums.length && !artists.length && !folders.length) {
     setListContext([]);
     contentEl.appendChild(emptyList('没有匹配的内容'));
     return;
@@ -699,6 +705,17 @@ export function renderSearch() {
     const list = document.createElement('div');
     list.className = 'track-list';
     for (const a of artists.slice(0, SEARCH_CAP)) list.appendChild(renderArtistRow(a));
+    sec.appendChild(list);
+    contentEl.appendChild(sec);
+  }
+
+  if (folders.length) {
+    const sec = document.createElement('div');
+    sec.className = 'search-sec';
+    sec.innerHTML = `<div class="search-sec-head"><b>文件夹</b><span>${folders.length} 个</span></div>`;
+    const list = document.createElement('div');
+    list.className = 'track-list';
+    for (const [path, count] of folders.slice(0, SEARCH_CAP)) list.appendChild(folderRow(path, count));
     sec.appendChild(list);
     contentEl.appendChild(sec);
   }
