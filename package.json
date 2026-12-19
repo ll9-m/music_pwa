@@ -1,6 +1,6 @@
 {
   "name": "local-music-pwa",
-  "version": "1.0.0",
+  "version": "1.5.1",
   "private": true,
   "description": "纯本地离线的音乐播放器 PWA（无需联网）",
   "scripts": {

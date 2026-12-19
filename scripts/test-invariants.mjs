@@ -321,9 +321,13 @@ const CHECKS = [
     test: (s) => /import \* as pbSpectrum from '\.\/pb-spectrum\.js'/.test(s) && /pbSpectrum\.init\(\)/.test(s),
   },
   {
-    id: 'B3', file: 'js/views-settings.js', desc: '设置页提供播放条频谱开关，且版本文案已更新',
-    test: (s) => /id="swBarSpec"/.test(s) && /setPref\('barSpectrumOn'/.test(s) && /pbSpectrum\.sync\(\)/.test(s)
-      && /APP_VERSION = '1\.5\.0'/.test(read('js/views.js')),
+    id: 'B3', file: 'js/views-settings.js', desc: '设置页提供播放条频谱开关，且界面版本与 package.json 一致',
+    test: (s) => {
+      const m = read('js/views.js').match(/APP_VERSION = '([^']+)'/);
+      const pkg = JSON.parse(read('package.json')).version;
+      return /id="swBarSpec"/.test(s) && /setPref\('barSpectrumOn'/.test(s) && /pbSpectrum\.sync\(\)/.test(s)
+        && !!m && m[1] === pkg && new RegExp(`版本 \\$\\{appVersion\\}`).test(s);
+    },
   },
 ];
 
