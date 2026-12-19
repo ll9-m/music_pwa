@@ -30,7 +30,15 @@
         <span class="mark" id="brandMark"></span>
         <span class="brand-text"><b>本地音乐</b><i id="brandSub">离线媒体库</i></span>
       </div>
-      <nav id="nav" class="nav" aria-label="主导航"></nav>
+      <nav id="nav" class="nav" aria-label="主导航">
+        <button data-tab="songs" class="active" title="歌曲"><span class="ni"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg></span><span class="nl">歌曲</span></button>
+        <button data-tab="albums" title="专辑"><span class="ni"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="2"></circle></svg></span><span class="nl">专辑</span></button>
+        <button data-tab="artists" title="歌手"><span class="ni"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21v-2a8 8 0 0 1 16 0v2"></path></svg></span><span class="nl">歌手</span></button>
+        <button data-tab="folders" title="文件夹"><span class="ni"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7h7l2 2h9v11H3z"></path></svg></span><span class="nl">文件夹</span></button>
+        <button data-tab="playlists" title="播放列表"><span class="ni"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h12M4 18h10"></path></svg></span><span class="nl">播放列表</span></button>
+        <button data-tab="search" title="搜索"><span class="ni"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M21 21l-5-5"></path></svg></span><span class="nl">搜索</span></button>
+        <button data-tab="settings" title="设置"><span class="ni"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle></svg></span><span class="nl">设置</span></button>
+      </nav>
       <div class="side-foot">
         <div class="side-stat"><span id="sideCount">—</span><i>已索引</i></div>
         <div class="side-src" id="sideSrc" title="未选择音乐文件夹">未选择音乐文件夹</div>
@@ -42,7 +50,7 @@
         <h1></h1>
         <div class="h-actions" id="hActions"></div>
       </header>
-      <main id="view"></main>
+      <main id="view" aria-busy="true"><div class="view-head"><h2>歌曲</h2></div><div class="list-info" role="status">正在打开本地音乐…</div></main>
     </div>
   </div>
 
@@ -53,34 +61,6 @@
   <div id="toasts"></div>
 
   <noscript>本应用需要启用 JavaScript。</noscript>
-  <script type="module">
-    // 启动引导：先清理旧版本缓存、注册最新 SW，再加载应用。
-    // 避免旧模块（例如已删除的 bili.js）被缓存后卡死首屏，导致本地正常、线上空白。
-    const APP_CACHE = 'local-music-pwa-v59';
-    window.__appCache = APP_CACHE;   // 供「检查更新」比对服务器上的版本号
-    if (navigator.onLine && 'caches' in window) {
-      // 必须兜住异常：隐私模式或存储被禁用时 caches 会抛错，
-      // 一旦抛到这里，下面的 import(main.js) 就永远不会执行，页面只剩静态骨架
-      try {
-        const keys = await caches.keys();
-        await Promise.all(keys
-          .filter((k) => k.startsWith('local-music-pwa-') && k !== APP_CACHE)
-          .map((k) => caches.delete(k)));
-      } catch (e) {
-        console.warn('清理旧缓存失败，继续启动', e);
-      }
-    }
-    if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-      // 先注册监听再 register：反过来的话可能错过接管事件，「检查更新」就不刷新了
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (window.__updateReady) location.reload();
-      });
-      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
-      navigator.serviceWorker.getRegistrations()
-        .then((regs) => Promise.all(regs.map((r) => r.update().catch(() => {}))))
-        .catch(() => {});
-    }
-    await import('./js/main.js');
-  </script>
+  <script type="module" src="js/boot.js"></script>
 </body>
 </html>

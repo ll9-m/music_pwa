@@ -384,6 +384,7 @@ function hideLayer() {
 export function syncTheme() {
   const glass = document.documentElement.dataset.theme === 'glass';
   const on = glass && prefs().wallpaperOn && state.items.length > 0;
+  if (ambient.enabled === on) { document.body.classList.toggle('wp-on', on); return; }
   document.body.classList.toggle('wp-on', on);
   if (on) {
     ambient.setEnabled(false);
@@ -469,6 +470,20 @@ export async function restore() {
     console.warn('恢复壁纸目录失败', e);
     return 0;
   }
+}
+
+/** 仅在用户打开壁纸时取出目录并查权限；授权仍留给已有用户手势入口。 */
+export async function restoreCandidate() {
+  try {
+    const recs = await db.getAllHandles();
+    const rec = recs.find(r => r && r.key === HANDLE_KEY);
+    if (rec?.handle && typeof rec.handle.queryPermission === 'function') {
+      const perm = await rec.handle.queryPermission({ mode: 'read' });
+      if (perm === 'granted') return await loadFrom(rec.handle);
+      state.pending = rec.handle;
+    }
+  } catch (e) { console.warn('恢复壁纸目录失败', e); }
+  return 0;
 }
 
 /** 重新授权已记住的壁纸目录（必须在用户手势里调用） */

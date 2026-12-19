@@ -1,6 +1,7 @@
 // Service Worker：预缓存应用外壳，离线可用（音乐文件本身通过 File System Access 读取，不走网络）
 // 缓存版本号：改动任何被缓存的资源后必须 +1，否则用户会继续用旧缓存
 // 版本历史（只留最近几条，完整记录见 git log）：
+//   v60 启动白屏：导航命中缓存立即渲染，弱网后台更新；首屏不再等待曲库与装饰初始化
 //   v59 壁纸播放列表（自定义顺序 / 加入移出）
 //   v58 「检查更新」改为比对版本号；sw.js 自身不再进缓存
 //   v57 壁纸选择器改为弹窗，播放条/大屏页都能打开
@@ -35,7 +36,7 @@
 //   v28 壁纸播放：切换方式（播完/定时）与填充方式（不放大/完整/铺满）
 //   v27 壁纸背景：液态玻璃主题可改用本地壁纸文件夹的图片/视频当背景
 //   v26 质量整改：元数据解析修正、扫描授权超时、状态一致性、渲染性能与代码精简
-const CACHE = 'local-music-pwa-v59';
+const CACHE = 'local-music-pwa-v60';
 const PREFIX = 'local-music-pwa-';   // 只清理本应用的缓存：同域可能还有别的站点
 const ASSETS = [
   './',
@@ -54,6 +55,9 @@ const ASSETS = [
   './js/ambient-noise.js',
   './js/ambient-style.js',
   './js/backup.js',
+  './js/boot-sync.js',
+  './js/boot.js',
+  './js/boot-sync.js',
   './js/db.js',
   './js/prefs.js',
   './js/ui.js',
@@ -65,6 +69,7 @@ const ASSETS = [
   './js/eq.js',
   './js/lyrics.js',
   './js/views.js',
+  './js/views-load.js',
   './js/np.js',
   './js/np-shared.js',
   './js/np-queue.js',
@@ -88,7 +93,7 @@ const ASSETS = [
 
 // 页面发现新旧版本不一致时，可以让还在等待的 worker 立刻接管
 self.addEventListener('message', (e) => {
-  if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting();
+  if (e.data?.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('install', (e) => {
@@ -219,16 +224,33 @@ self.addEventListener('fetch', (e) => {
   // sw.js 自身绝不能进缓存：页面的「检查更新」要读它的版本号，
   // 一旦走了 stale-while-revalidate，读到的永远是旧版本，就永远报「已是最新」
   if (new URL(req.url).pathname.endsWith('/sw.js')) return;
-  // 导航请求：网络优先，失败回退缓存（保证更新及时 + 离线可用）
+  // 只响应本应用页面导航。后台刷新导航，先给已安装的缓存，不让断网等待拖住首屏。
+  // 不向前端 SW 发导航请求，也不缓存带查询参数/其他页的响应，避免拿错外壳。
   if (req.mode === 'navigate') {
+    const url = new URL(req.url);
+    if (url.origin !== self.location.origin || !url.pathname.startsWith(self.registration.scope)
+      || url.pathname !== self.registration.scope && url.pathname !== self.registration.scope + 'index.html'
+      || req.headers.get('range')) return;
+    const key = new URL('./index.html', self.registration.scope).href;
     e.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put('./index.html', copy));
+      caches.open(CACHE).then(async (cache) => {
+        const cached = await cache.match(key);
+        const network = fetch(req, { cache: 'no-store' }).then(async (res) => {
+          if (!res.ok || res.type === 'opaque') return res;
+          if (res.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'text/html') return res;
+          const html = await res.clone().text();
+          // 托管页的 404 也常返回 HTML 与 200；不能拿它替换可用的外壳。
+          if (!/<html[\s>]/i.test(html)) return res;
+          await cache.put(key, new Response(html, {
+            status: 200, statusText: res.statusText, headers: res.headers,
+          }));
           return res;
-        })
-        .catch(() => caches.match('./index.html'))
+        }).catch(() => null);
+        // 有缓存时，网络结果不依赖当前导航的生命周期；若网络断掉或迟迟不响应，也不白白耗掉离线时间。
+        if (cached) { e.waitUntil(network); return cached; }
+        const fresh = await network;
+        return fresh || new Response('<!doctype html><meta charset="utf-8"><title>本地音乐</title><p>当前离线，页面缓存尚不可用。请联网后重试。</p>', { status: 504, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      })
     );
     return;
   }

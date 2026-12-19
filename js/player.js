@@ -399,6 +399,7 @@ export const currentTime = () => (audio ? audio.currentTime : 0);
 export const duration = () => (audio && isFinite(audio.duration) ? audio.duration : (state.currentTrack?.duration || 0));
 export const repeatMode = () => state.repeat;
 export const getAudio = () => audio;
+export function setAudio(el, resolver) { audio=el; resolveTrack=resolver; }
 export const getListenMs = () => Math.round(state.listenMs);
 /** 备份合并：取较大值，防止旧备份把累计时长拉回去 */
 export function mergeListenMs(ms) {
@@ -497,4 +498,3 @@ function setupMediaSession() {
   ms.setActionHandler('seekforward', (d) => seekBy(d.seekOffset || 10));
   try { ms.setActionHandler('stop', () => { audio.pause(); }); } catch { }
 }
-

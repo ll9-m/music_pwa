@@ -8,14 +8,14 @@
 //   views-settings.js 设置页
 import * as db from './db.js';
 import { prefs } from './prefs.js';
-import { icon, esc, toast } from './ui.js';
+import { icon, esc } from './ui.js';
 import * as scanner from './scanner.js';
 import * as player from './player.js';
-import { trackIdOf } from './backup.js';
+import { mergeTracks, invalidateLibraryLoad } from './views-load.js';
 import * as motion from './motion.js';
 import { tracks, byRel, playlists, nav, contentEl, setTracks, setPlaylists, setContentEl, setReconnectNeeded } from './views-state.js';
 import { buildSearchIndex, clearSearchFocus } from './views-query.js';
-import { initList, destroyChunkLists, releaseArtPlaceholders, loadVisibleArt, updatePlayingRows, toggleLike, isSelecting, exitSelect, resetSelection, updateSelBar, removeSelBar } from './views-list.js';
+import { initList, destroyChunkLists, releaseArtPlaceholders, loadVisibleArt, updatePlayingRows, toggleLike, isSelecting, exitSelect, resetSelection, updateSelBar, removeSelBar, setListContext } from './views-list.js';
 import { initPages, renderSongs, renderAlbums, renderAlbumDetail, renderArtists, renderArtistDetail, renderFolders, renderFolderDetail, renderStats, renderSmartDetail, renderPlaylists, renderPlaylistDetail, renderSearch } from './views-pages.js';
 import { renderSettings as renderSettingsPage } from './views-settings.js';
 
@@ -25,38 +25,40 @@ export { nav };
 let deferredPrompt = null;
 // 上一次渲染的导航位置签名（多选状态随导航切换自动重置）
 let lastNavSig = '';
+let libraryRequest = 0, libraryLoads = 0;
+let viewsLoading = true;
+let firstLoad = 0;
+let firstLoadDone = true;
+let pendingRender = false;
+const pendingBacking = new Set();
 
 export const trackByRel = (rel) => byRel.get(rel);
 export const allTracks = () => tracks;
 
 export async function loadFromDB() {
+  const request = ++libraryRequest; libraryLoads = request;
+  if (request > firstLoad && !firstLoadDone) pendingBacking.add(request);
   const list = await db.getAllTracks();
-  const missing = [];
-  const merged = new Map();
-  for (const t of list) {
-    if (!t.id) { t.id = trackIdOf(t); missing.push(t); }
-    const old = byRel.get(t.rel);
-    if (!old) { merged.set(t.rel, t); continue; }
-    // 原地合并而不是整体替换：player / np 持有的是 byRel 里的对象引用，
-    // 换一批新对象会让这些引用变陈旧 —— 播放计数、喜欢写进去也没人看得到
-    const liked = !!(old.liked || t.liked);
-    const likedAt = Math.max(old.likedAt || 0, t.likedAt || 0) || undefined;
-    const playCount = Math.max(old.playCount || 0, t.playCount || 0);
-    const lastPlayed = Math.max(old.lastPlayed || 0, t.lastPlayed || 0) || undefined;
-    Object.assign(old, t, { liked, likedAt, playCount, lastPlayed });
-    merged.set(t.rel, old);
-  }
-  byRel.clear();
-  for (const [rel, t] of merged) byRel.set(rel, t);
-  setTracks([...merged.values()]);
+  // 读库期间可能经历了清空源/清空媒体库，不能让早先迟到的大表覆盖新状态。
+  if (request !== libraryRequest) { pendingBacking.delete(request); return false; }
+  const merged = mergeTracks(list, byRel);
+  setTracks(merged.tracks);
   buildSearchIndex(tracks);
-  if (missing.length) await db.bulkPutTracks(missing);
+  if (merged.missing.length && request === libraryRequest) await db.bulkPutTracks(merged.missing);
   await loadPlaylists();
+  if (request !== libraryRequest) { pendingBacking.delete(request); return false; }
+  pendingBacking.delete(request);
+  return true;
 }
 
 export async function loadPlaylists() {
-  setPlaylists(await db.getPlaylists());
+  const request = libraryRequest;
+  const list = await db.getPlaylists();
+  if (request === libraryRequest) setPlaylists(list);
 }
+
+// 清库或换源由调用方作废旧读取；列表写入也需先作废在途读取再扫描。
+function invalidateLoad() { libraryRequest++; invalidateLibraryLoad(); pendingBacking.clear(); }
 
 /* ---------------- 容器与导航 ---------------- */
 
@@ -82,11 +84,25 @@ export function init() {
   sideSrcEl = document.getElementById('sideSrc');
   const mark = document.getElementById('brandMark');
   if (mark) mark.innerHTML = icon('music');
+  firstLoad = libraryRequest = 0; libraryLoads = 0;
+  firstLoadDone = true;
+  pendingBacking.clear();
   setContentEl(rootEl);
   // 列表层与页面层需要的外壳动作：只注入，不让它们反向 import 这个文件
   initList({ renderContent, render, loadPlaylists });
-  initPages({ renderContent, render, pickFolder, rescanAndRefresh, loadPlaylists });
+  initPages({ renderContent, render, pickFolder, rescanAndRefresh, loadPlaylists, isLibraryLoading });
 }
+
+/** 首屏数据尚未返回时仅绘制可用的导航骨架；选择文件夹等操作不等 IndexedDB 返回。 */
+export function renderShell() {
+  renderNav();
+  renderHeader();
+  actionsEl?.querySelectorAll('#btnRescanTop').forEach(b => { b.disabled = viewsLoading; });
+  renderContent();
+  updateSideStats();
+}
+
+export function isLibraryLoading() { return viewsLoading; }
 
 export function render() {
   renderNav();
@@ -192,6 +208,55 @@ export function setInstallPrompt(p) {
 }
 export { setReconnectNeeded };
 
+/** 首屏先显示浏览外壳；曲库、播放列表到达后只更新数据区域，保留正在使用的导航。 */
+export function hydrateLibrary(load = loadFromDB) {
+  const fail = e => {
+    console.error('恢复媒体库失败', e);
+    firstLoadDone = true;
+    viewsLoading = false;
+    pendingBacking.clear();
+    rootEl?.removeAttribute('aria-busy');
+    if (rootEl) {
+      rootEl.innerHTML = '';
+      const retry = document.createElement('div');
+      retry.className = 'empty card';
+      retry.innerHTML = '<b>暂时无法读取媒体库</b><button class="btn">刷新重试</button>';
+      retry.querySelector('button').onclick = () => hydrateLibrary();
+      rootEl.append(retry);
+    }
+    return {ok:false};
+  };
+  viewsLoading = true;
+  pendingBacking.clear();
+  firstLoad = libraryLoads;
+  firstLoadDone = false;
+  pendingBacking.add(libraryLoads);
+  return load().then(ok => {
+    if (!ok) return {ok:false};
+    if (firstLoadDone) return {ok:true};
+    firstLoadDone = true;
+    pendingBacking.clear();
+    viewsLoading = false;
+    renderIntoOpenLibrary();
+    return {ok:true};
+  }).catch(fail);
+}
+
+function renderIntoOpenLibrary() {
+  if (viewsLoading || pendingRender || !navEl?.isConnected) return;
+  pendingRender = true;
+  // 在已画过的 HTML 上提交列表。让出一次任务，但不把 rAF 当成业务进度条件。
+  setTimeout(() => {
+    if (!pendingRender) return;
+    pendingRender = false;
+    if (viewsLoading || !navEl?.isConnected) return;
+    pendingBacking.clear();
+    rootEl?.removeAttribute('aria-busy');
+    renderNav(); renderContent(); updateSideStats();
+    setTimeout(loadVisibleArt, 60);
+  }, 0);
+}
+
 /** 设置页需要的视图层状态与回调：单独成模块，ctx 显式列出来，不反向 import 成环 */
 function settingsCtx() {
   return {
@@ -200,6 +265,7 @@ function settingsCtx() {
     byRel,
     playlists,
     appVersion: APP_VERSION,
+    libraryLoading: isLibraryLoading,
     renderContent,
     loadFromDB,
     rescanAndRefresh,
@@ -215,7 +281,9 @@ async function pickFolder() {
   if ('showDirectoryPicker' in window) {
     try {
       const h = await showDirectoryPicker({ mode: 'read', id: 'music' });
+      invalidateLoad();
       await scanner.setFsaRoot(h);
+      invalidateLibraryLoad();
       await rescanAndRefresh(true);
     } catch (e) {
       if (e && e.name === 'AbortError') return;
@@ -240,6 +308,8 @@ function pickFiles() {
     if (!inp.files || !inp.files.length) return;
     const files = [...inp.files];
     cleanup();
+    invalidateLoad();
+    invalidateLibraryLoad();
     scanner.setFiles(files);
     await rescanAndRefresh(true);
   });
@@ -248,6 +318,7 @@ function pickFiles() {
 }
 
 export async function rescanAndRefresh(showToast = true) {
+  invalidateLoad();
   const r = await scanner.scan();
   if (r.skipped) {
     if (showToast) toast('扫描正在进行中，请稍候');
@@ -259,8 +330,10 @@ export async function rescanAndRefresh(showToast = true) {
     if (showToast) toast('音乐文件夹需要重新授权');
     return r;
   }
-  await loadFromDB();
-  render();
+  invalidateLibraryLoad();
+  const loaded = await loadFromDB();
+  if (viewsLoading) renderShell();
+  else if (loaded) render();
   if (showToast) {
     const parts = [`新增 ${r.added} 首`];
     if (r.updated) parts.push(`更新 ${r.updated} 首`);

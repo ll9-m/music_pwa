@@ -605,6 +605,7 @@ export function applyPrefs() {
 export function syncTheme() {
   const glass = document.documentElement.dataset.theme === 'glass';
   applyPrefs();
+  if (glass && prefs().wallpaperOn && document.body.classList.contains('wp-on')) return;
   // 频谱动画和均衡器都关着时分析器不会建：切到玻璃主题要主动补上，否则海面完全没有音频数据
   if (glass) ensureGraph();
   setEnabled(glass);

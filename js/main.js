@@ -23,26 +23,75 @@ document.body.appendChild(audio);
 // 会导致「恢复音乐文件夹」这条关键路径永远不执行。
 function defer(fn, ms = 120) { return setTimeout(fn, ms); }
 
+// 曲库、文件夹授权、播放器互不阻塞；播放器只在曲目引用和模块就绪后挂载。
+let playbackReady = false;
+function startPlayer() {
+  if (playbackReady) return;
+  playbackReady = true;
+  np.init(); pbSpectrum.init();
+  player.init(audio, views.trackByRel, () => eq.ensureGraph(audio));
+  tint.init();
+  audio.addEventListener('play', () => eq.resumeCtx());
+}
+
 async function boot() {
   loadPrefs();
   applyTheme(prefs().theme);
   motion.init();
-  ambient.syncTheme();
-  // 恢复上次的壁纸目录（已授权就直接载入；未授权则等设置页里手动点「重新授权」）
-  wallpaper.restore();
-
   bindFileHandling();
   views.init();
-  np.init();
-  pbSpectrum.init();
-
-  player.init(audio, views.trackByRel, () => eq.ensureGraph(audio));
-  // 先把 audio 元素登记给 eq：之后切到玻璃主题时 ambient 才能主动补建分析器
+  // 先画浏览壳：音频、壁纸恢复、曲库 IO 都可以在这之前独立推进，但都不阻止可操作的首屏。
+  views.renderShell();
+  requestAnimationFrame(() => { if (document.activeElement === document.body) document.body.tabIndex = -1; });
+  player.setAudio(audio, views.trackByRel);
   eq.registerAudio(audio);
-  tint.init();
-  audio.addEventListener('play', () => eq.resumeCtx());
   bindFocusScan();
   bindRadioProvider();
+  // 只让出一次宏任务，不依赖 requestAnimationFrame：后台或不可见页面可能不触发该帧，
+  // 永久挂起播放器初始化。两个通道都只唤醒一次，不承担 I/O 结果。
+  const yieldForPaint = () => new Promise(resolve => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => resolve();
+    channel.port2.postMessage(null);
+    if (document.hidden) setTimeout(resolve, 0);
+    setTimeout(resolve, 120);
+  });
+  const paintReady = yieldForPaint();
+  let started = false;
+  const runtime = (async () => {
+    const [loaded] = await Promise.all([views.hydrateLibrary(), paintReady]);
+    const ok = Boolean(loaded?.ok);
+    if (!ok) return false;
+    // 播放器不依赖目录权限或后台扫描；以明确的读取成功状态启动。
+    startPlayer();
+    started = true;
+    // 播放状态与背景独立恢复，不阻塞首组曲目或播放器挂载。
+    setTimeout(() => {
+      player.restoreState().catch(e => console.warn('恢复播放状态失败', e));
+      ambient.syncTheme();
+    }, 0);
+    return true;
+  })();
+
+  // 授权检查不依赖用户动作，后台并行恢复；恢复扫描、读取曲库与播放器初始化互不阻塞。
+  (async () => {
+    try {
+      const perm = await scanner.restoreSavedRoot();
+      if (scanner.hasSource() || perm === 'prompt' || perm === 'denied') views.setReconnectNeeded(perm !== 'granted');
+      views.renderShell();
+      await runtime;
+      if (!scanner.hasSource()) return;
+      if (perm === 'granted' && prefs().scanAtBoot) {
+        scanner.scan().then(async r => {
+          if (r && !r.blocked && (r.added || r.removed || r.updated)) {
+            if (await views.loadFromDB()) views.render();
+          }
+        }).catch(e => console.warn('启动扫描失败', e));
+      }
+    } catch (e) { console.warn('恢复音乐文件夹失败', e); }
+  })();
+  defer(() => { bindDebug().catch(e => console.warn('调试钩子初始化失败', e)); }, 500);
+
 
   scanner.onProgress(({ phase, done, total }) => {
     const bar = document.querySelector('#scanProgress .bar');
@@ -53,34 +102,8 @@ async function boot() {
     setTimeout(() => { if (bar.style.width === `${pct}%`) bar.style.width = '0%'; }, 400);
   });
 
-  // 首屏：先恢复文件夹授权状态再渲染，避免先闪「选择文件夹」空状态再跳重连提示
-  await db.openDB();
-  await views.loadFromDB();
-  const perm = await scanner.restoreSavedRoot();
-  if (scanner.hasSource()) {
-    views.setReconnectNeeded(perm !== 'granted');
-  } else if (perm === 'prompt' || perm === 'denied') {
-    views.setReconnectNeeded(true);
-  }
-  views.render();
-
   bindShortcuts();
   bindInstall();
-
-  // 后台：增量扫描 → 恢复播放状态 → 注册 SW
-  defer(async () => {
-    if (scanner.hasSource()) {
-      if (perm === 'granted' && prefs().scanAtBoot) {
-        const r = await scanner.scan();
-        if (r && !r.blocked && (r.added || r.removed || r.updated)) {
-          await views.loadFromDB();
-          views.render();
-        }
-      }
-      await player.restoreState();
-    }
-    defer(bindDebug, 500);
-  });
 }
 
 // ---------- 系统级打开方式（PWA File Handling） ----------

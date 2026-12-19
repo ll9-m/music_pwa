@@ -59,8 +59,8 @@ const CHECKS = [
     test: (s) => /local\?\.rels/.test(s) && /const add = /.test(s),
   },
   {
-    id: 'D9', file: 'index.html', desc: '启动引导的缓存清理有异常保护，失败也继续加载应用',
-    test: (s) => /try\s*\{[\s\S]*caches\.keys[\s\S]*\}\s*catch/.test(s),
+    id: 'D9', file: 'js/boot.js', desc: '启动引导的缓存维护有异常保护，失败也继续加载应用',
+    test: (s) => /try\s*\{[\s\S]*caches\.keys[\s\S]*\}\s*catch/.test(s) && /<script type="module" src="js\/boot\.js">/.test(read('index.html')),
   },
   {
     id: 'D21', file: 'js/lyrics.js', desc: '同一时间戳的歌词行合并文本而不是丢弃',
@@ -75,8 +75,8 @@ const CHECKS = [
     test: (s) => /onblocked/.test(s),
   },
   {
-    id: 'D13', file: 'js/views.js', desc: 'loadFromDB 原地合并曲目对象（player/np 持有的引用不会变陈旧）',
-    test: (s) => /Object\.assign\(old, t/.test(s),
+    id: 'D13', file: 'js/views-load.js', desc: 'loadFromDB 原地合并曲目对象（player/np 持有的引用不会变陈旧）',
+    test: (s) => /Object\.assign\(old, t/.test(s) && /mergeTracks\(list, byRel\)/.test(read('js/views.js')),
   },
   {
     id: 'D14', file: 'js/player.js', desc: 'load() 失败回滚 currentTrack（界面与实际播放内容一致）',
@@ -150,10 +150,13 @@ const CHECKS = [
     id: 'D32', file: 'sw.js', desc: 'SW 安装在关键资源缓存不足时失败；put 用 waitUntil；controllerchange 监听先于 register',
     test: (s) => {
       const html = read('index.html');
+      const boot = read('js/boot.js');
       return /throw new Error\('资源缓存失败/.test(s)
         && /e\.waitUntil\(cache\.put\(req, copy\)\)/.test(s)
-        && html.indexOf('controllerchange') >= 0
-        && html.indexOf('controllerchange') < html.indexOf("register('sw.js'");
+        && /<script type="module" src="js\/boot\.js">/.test(html)
+        && /import '\.\/main\.js'/.test(boot)
+        && boot.indexOf('controllerchange') >= 0
+        && boot.indexOf('controllerchange') < boot.indexOf('.register(\'sw.js\'');
     },
   },
   {
@@ -191,11 +194,11 @@ const CHECKS = [
       && /from '\.\/util\.js'/.test(read('js/views-pages.js')),
   },
   {
-    id: 'CACHE', file: 'index.html', desc: 'index.html 的 APP_CACHE 与 sw.js 的 CACHE 一致（不一致会互删缓存导致首屏白屏）',
+    id: 'CACHE', file: 'js/boot-sync.js', desc: '应用与 SW 使用的 CACHE 一致（不一致会互删缓存导致首屏白屏）',
     test: (s) => {
       const m = s.match(/APP_CACHE = '([^']+)'/);
       const sw = read('sw.js').match(/const CACHE = '([^']+)'/);
-      return !!(m && sw && m[1] === sw[1]);
+      return !!(m && sw && m[1] === sw[1] && /APP_CACHE/.test(read('js/boot.js')));
     },
   },
   {

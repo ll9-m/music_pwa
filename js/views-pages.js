@@ -2,11 +2,12 @@
 //
 // 独立成模块的原因：每个页面都是「一个视图长什么样」的全部逻辑，
 // 放在 views.js 里会让那个文件同时承担外壳、列表层和六个页面。
-// 这里只依赖共享状态与 views-list.js，不反向 import views.js：
+// 这里只依赖共享状态、静态曲目合并与 views-list.js，不反向 import views.js：
 // 需要的外壳动作（重渲染、选文件夹、重新扫描）由 views.js 通过 initPages 注入。
 import * as scanner from './scanner.js';
 import * as player from './player.js';
 import * as db from './db.js';
+import { mergeTracks, invalidateLibraryLoad } from './views-load.js';
 import { prefs, setPref } from './prefs.js';
 import { icon, esc, fmtTime, toast, showMenu, promptDialog, confirmDialog, gradFor, collator } from './ui.js';
 import { dirOf } from './util.js';
@@ -19,6 +20,7 @@ let render = () => {};
 let pickFolder = () => {};
 let rescanAndRefresh = async () => {};
 let loadPlaylists = async () => {};
+let libraryLoading = () => false;
 
 export function initPages(hooks) {
   renderContent = hooks.renderContent;
@@ -26,6 +28,7 @@ export function initPages(hooks) {
   pickFolder = hooks.pickFolder;
   rescanAndRefresh = hooks.rescanAndRefresh;
   loadPlaylists = hooks.loadPlaylists;
+  libraryLoading = hooks.isLibraryLoading;
 }
 
 /* ---------------- 页面共用的小工具 ---------------- */
@@ -37,14 +40,22 @@ function emptyList(msg) {
   return d;
 }
 
+function loadingLibrary() {
+  const el = document.createElement('div');
+  el.className = 'list-info';
+  el.setAttribute('role', 'status');
+  el.textContent = '正在读取媒体库…';
+  return el;
+}
+
 function reconnectBanner() {
   const d = document.createElement('div');
   const n = scanner.pendingRootCount();
   d.className = 'banner';
   d.innerHTML = `${icon('folder')}<div class="t"><b>需要重新连接音乐文件夹</b>浏览器需要你重新授权后才能访问音乐${n > 1 ? `（共 ${n} 个文件夹待授权）` : ''}。</div><button class="btn small">重新连接</button>`;
   d.querySelector('button').addEventListener('click', async () => {
-    const ok = await scanner.authorizeSavedHandle();
-    if (ok) { setReconnectNeeded(false); await rescanAndRefresh(true); }
+        const ok = await scanner.authorizeSavedHandle();
+        if (ok) { invalidateLibraryLoad(); setReconnectNeeded(false); await rescanAndRefresh(true); }
     else if (scanner.pendingRootCount()) toast('已授权一个文件夹，请继续授权剩余的');
     else toast('未获得授权');
   });
@@ -74,8 +85,8 @@ function reconnectSource() {
     <p>检测到之前添加的文件夹${n > 1 ? `（共 ${n} 个）` : ''}，媒体库里已索引 ${tracks.length} 首。点击确认一次访问权限即可恢复，<b>无需重新选择文件夹</b>。</p>
     <button class="btn">${icon('refresh')}一键重新连接</button>`;
   d.querySelector('button').addEventListener('click', async () => {
-    const ok = await scanner.authorizeSavedHandle();
-    if (ok) { setReconnectNeeded(false); await rescanAndRefresh(true); }
+      const ok = await scanner.authorizeSavedHandle();
+      if (ok) { invalidateLibraryLoad(); setReconnectNeeded(false); await rescanAndRefresh(true); }
     else if (scanner.pendingRootCount()) toast('已授权一个文件夹，请继续授权剩余的');
     else toast('未获得授权，可稍后重试');
   });
@@ -98,6 +109,16 @@ export function renderSongs() {
   frag.appendChild(head);
   // 搜索框统一由 mountSearch 挂载（清除按钮、Esc、IME 组合保护都在里面）
   mountSearch(head, '搜索歌曲、歌手、专辑', () => refreshList(), { nav, before: head.querySelector('#btnSort') });
+  if (libraryLoading()) {
+    setListContext([]);
+    const loading = document.createElement('div');
+    loading.className = 'list-info';
+    loading.setAttribute('role', 'status');
+    loading.textContent = '正在读取媒体库…';
+    frag.appendChild(loading);
+    contentEl.appendChild(frag);
+    return;
+  }
   head.querySelector('#btnSort').addEventListener('click', (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     const item = (k, label) => ({ label, icon: 'sort', checked: prefs().sortKey === k, onClick: () => { setPref('sortKey', k); refreshList(); } });
@@ -158,6 +179,7 @@ export function renderAlbums() {
   head.innerHTML = `<h2>专辑</h2>`;
   mountSearch(head, '搜索专辑', () => { renderContent(); restoreSearchFocus(); }, { nav, style: 'max-width:280px' });
   frag.appendChild(head);
+  if (libraryLoading()) { frag.appendChild(loadingLibrary()); contentEl.appendChild(frag); return; }
   if (!scanner.hasSource()) { frag.appendChild(scanner.pendingRootCount() ? reconnectSource() : emptySource()); contentEl.appendChild(frag); return; }
 
   const albums = albumsOf(tracks.filter(t => !q || norm(t.album).includes(q) || norm(t.artist).includes(q)))
@@ -223,6 +245,7 @@ export function renderArtists() {
   head.innerHTML = `<h2>歌手</h2>`;
   mountSearch(head, '搜索歌手', () => { renderContent(); restoreSearchFocus(); }, { nav, style: 'max-width:280px' });
   frag.appendChild(head);
+  if (libraryLoading()) { frag.appendChild(loadingLibrary()); contentEl.appendChild(frag); return; }
   if (!scanner.hasSource()) { frag.appendChild(scanner.pendingRootCount() ? reconnectSource() : emptySource()); contentEl.appendChild(frag); return; }
 
   const map = new Map();
@@ -355,6 +378,7 @@ export function renderFolders() {
   head.innerHTML = `<h2>文件夹</h2>`;
   mountSearch(head, '搜索文件夹或歌曲', () => { renderContent(); restoreSearchFocus(); }, { nav, style: 'max-width:280px' });
   frag.appendChild(head);
+  if (libraryLoading()) { frag.appendChild(loadingLibrary()); contentEl.appendChild(frag); return; }
   if (!scanner.hasSource()) { frag.appendChild(scanner.pendingRootCount() ? reconnectSource() : emptySource()); contentEl.appendChild(frag); return; }
 
   const { dirs, items } = folderEntries('');
@@ -444,6 +468,12 @@ function fmtHours(ms) {
 
 export function renderStats() {
   const wrap = document.createElement('div');
+  if (libraryLoading()) {
+    wrap.className = 'settings';
+    wrap.appendChild(loadingLibrary());
+    contentEl.appendChild(wrap);
+    return;
+  }
   wrap.className = 'settings';
   const totalDur = tracks.reduce((a, t) => a + (t.duration || 0), 0);
   const artists = new Set(tracks.map(t => t.artist)).size;
@@ -520,6 +550,10 @@ export function renderStats() {
 
 export function renderSmartDetail() {
   const d = nav.detail;
+  if (libraryLoading()) {
+    contentEl.appendChild(loadingLibrary());
+    return;
+  }
   let list;
   if (d.key === 'top') list = tracks.filter(t => (t.playCount || 0) > 0).sort((a, b) => b.playCount - a.playCount);
   else if (d.key === 'new') list = [...tracks].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)).slice(0, 200);
@@ -547,6 +581,7 @@ export function renderPlaylists() {
   head.querySelector('#btnNewPl').addEventListener('click', async () => {
     const name = await promptDialog('新建播放列表', '播放列表名称');
     if (!name) return;
+    if (libraryLoading()) return;
     await db.putPlaylist({ id: crypto.randomUUID(), name, rels: [], created: Date.now() });
     await loadPlaylists();
     renderContent();
@@ -555,6 +590,7 @@ export function renderPlaylists() {
 
   const grid = document.createElement('div');
   grid.className = 'plcards';
+  if (libraryLoading()) { frag.appendChild(loadingLibrary()); contentEl.appendChild(frag); return; }
   const liked = tracks.filter(t => t.liked).sort((a, b) => (b.likedAt || 0) - (a.likedAt || 0));
   const recent = tracks.filter(t => t.lastPlayed).sort((a, b) => b.lastPlayed - a.lastPlayed).slice(0, 200);
   const cards = [
@@ -593,6 +629,10 @@ export function renderPlaylists() {
 
 export function renderPlaylistDetail() {
   const d = nav.detail;
+  if (libraryLoading()) {
+    contentEl.appendChild(loadingLibrary());
+    return;
+  }
   let rels;
   let ctx = {};
   if (d.key === '__liked') rels = tracks.filter(t => t.liked).sort((a, b) => (b.likedAt || 0) - (a.likedAt || 0)).map(t => t.rel);
@@ -642,6 +682,7 @@ export function renderSearch() {
   head.innerHTML = `<h2>搜索</h2>`;
   mountSearch(head, '搜索歌曲、专辑、歌手', () => { renderContent(); restoreSearchFocus(); }, { nav, style: 'max-width:420px' });
   frag.appendChild(head);
+  if (libraryLoading()) { frag.appendChild(loadingLibrary()); contentEl.appendChild(frag); return; }
 
   if (!scanner.hasSource()) {
     frag.appendChild(scanner.pendingRootCount() ? reconnectSource() : emptySource());

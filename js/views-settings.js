@@ -13,6 +13,7 @@ import * as eq from './eq.js';
 import { BANDS } from './eq.js';
 import { BACKUP_SCHEMA, trackIdOf, metaKeyOf, buildBackup, parseBackup } from './backup.js';
 import * as art from './art.js';
+import { invalidateLibraryLoad } from './views-load.js';
 import * as ambient from './ambient.js';
 import * as wallpaper from './wallpaper.js';
 import { openWallpaperPicker } from './wallpaper-picker.js';
@@ -44,8 +45,16 @@ function eqPresetOf(gains) {
 export function renderSettings(ctx) {
   const { contentEl, tracks, byRel, playlists, appVersion } = ctx;
   const p = prefs();
-  const supportsFSA = 'showDirectoryPicker' in window;
   const wp = wallpaper.snapshot();
+  if (ctx.libraryLoading()) {
+    const status = document.createElement('div');
+    status.className = 'list-info';
+    status.setAttribute('role', 'status');
+    status.textContent = '正在读取媒体库…';
+    contentEl.appendChild(status);
+    return;
+  }
+  const supportsFSA = 'showDirectoryPicker' in window;
   // 多文件夹列表（主文件夹不可移除，只能更换）
   const rootsRows = scanner.state.roots.map(r => `
       <div class="set-row">
@@ -435,13 +444,13 @@ export function renderSettings(ctx) {
     const reg = await navigator.serviceWorker.getRegistration();
     if (!reg) { toast('Service Worker 未注册（首次访问稍后再试）'); return; }
 
-    // 直接读服务器上 sw.js 的缓存版本号来比对：比等 updatefound 可靠
+    // 直接读服务器上的版本来源：SW 启动时也会导入同一模块，极短的启动窗口里未必已启动 SW。
     // （它可能来不及在时间窗内触发，或者新版本已经装好、正在排队等接管）
     let remote = '';
     try {
-      const res = await fetch('sw.js', { cache: 'no-store' });
+      const res = await fetch('js/boot-sync.js', { cache: 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
-      remote = (/const CACHE = '([^']+)'/.exec(await res.text()) || [])[1] || '';
+      remote = (/APP_CACHE = '([^']+)'/.exec(await res.text()) || [])[1] || '';
     } catch {
       toast('检查失败：网络不可用');
       return;
@@ -468,7 +477,8 @@ export function renderSettings(ctx) {
   });
   wrap.querySelector('#btnWipe').addEventListener('click', async () => {
     if (!(await confirmDialog('清空媒体库', '将删除所有索引、封面缓存与播放记录（源文件不受影响）。清空后需重新扫描。', '清空', true))) return;
-    const { clearTracks, clearArt, kvSet } = await import('./db.js');
+  const { clearTracks, clearArt, kvSet } = await import('./db.js');
+    invalidateLibraryLoad();
     await clearTracks(); await clearArt(); await kvSet('playstate', undefined);
     art.invalidateArt();
     await ctx.loadFromDB();
