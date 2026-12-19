@@ -54,7 +54,8 @@ await ev(`(async () => {
   tx.objectStore('tracks').put({ rel: 'demo/t0.mp3', name: 't0.mp3', title: '测试', artist: 'a', album: 'b', albumArtist: 'a', albumKey: 'a::b', trackNo: 1, duration: 100, addedAt: Date.now(), playCount: 0 });
   await new Promise(r => tx.oncomplete = r);
   const W = await import('/js/wallpaper.js');
-  await W.loadFrom(wdir);
+  // 模拟目录已通过设置页被用户选择、壁纸开关已开启；目录句柄和偏好都应由此持久保存。
+  localStorage.setItem('music-pwa-prefs', JSON.stringify({ wallpaperOn:true, theme:'glass' }));
 })()`);
 await send('Page.navigate', { url: 'http://localhost:8080' }, sid);
 await sleep(2200);

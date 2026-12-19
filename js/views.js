@@ -10,8 +10,7 @@ import * as db from './db.js';
 import { prefs } from './prefs.js';
 import { icon, esc } from './ui.js';
 import * as scanner from './scanner.js';
-import * as player from './player.js';
-import { mergeTracks, invalidateLibraryLoad } from './views-load.js';
+import { mergeTracks, invalidateLibraryLoad, createLibraryLoader } from './views-load.js';
 import * as motion from './motion.js';
 import { tracks, byRel, playlists, nav, contentEl, setTracks, setPlaylists, setContentEl, setReconnectNeeded } from './views-state.js';
 import { buildSearchIndex, clearSearchFocus } from './views-query.js';
@@ -25,40 +24,49 @@ export { nav };
 let deferredPrompt = null;
 // 上一次渲染的导航位置签名（多选状态随导航切换自动重置）
 let lastNavSig = '';
-let libraryRequest = 0, libraryLoads = 0;
 let viewsLoading = true;
-let firstLoad = 0;
-let firstLoadDone = true;
-let pendingRender = false;
-const pendingBacking = new Set();
+let hydrated = false;
 
 export const trackByRel = (rel) => byRel.get(rel);
 export const allTracks = () => tracks;
 
-export async function loadFromDB() {
-  const request = ++libraryRequest; libraryLoads = request;
-  if (request > firstLoad && !firstLoadDone) pendingBacking.add(request);
-  const list = await db.getAllTracks();
-  // 读库期间可能经历了清空源/清空媒体库，不能让早先迟到的大表覆盖新状态。
-  if (request !== libraryRequest) { pendingBacking.delete(request); return false; }
-  const merged = mergeTracks(list, byRel);
-  setTracks(merged.tracks);
-  buildSearchIndex(tracks);
-  if (merged.missing.length && request === libraryRequest) await db.bulkPutTracks(merged.missing);
-  await loadPlaylists();
-  if (request !== libraryRequest) { pendingBacking.delete(request); return false; }
-  pendingBacking.delete(request);
+const library = createLibraryLoader({
+  readTracks: db.getAllTracks,
+  readPlaylists: db.getPlaylists,
+  writeMissing: db.bulkPutTracks,
+  applyTracks: async list => {
+    const merged = mergeTracks(list, byRel);
+    setTracks(merged.tracks);
+    buildSearchIndex(tracks);
+    return merged;
+  },
+  applyPlaylists: setPlaylists,
+});
+// 任何一次“最新快照成功提交”都必须解除加载状态：否则被后续读取越过的启动 hydrate
+// 会让界面永久停在加载中，而实际曲目已经可用。旧读取成功不满足 ticket 校验，不能解锁。
+export const loadFromDB = async () => {
+  const result = await library.load();
+  if (result.ok && library.settle(result.ticket)) viewsLoading = false;
+  return result;
+};
+export async function refreshRendered() {
+  const result = await library.load();
+  if (!result.ok) return false;
+  if (library.settle(result.ticket)) viewsLoading = false;
+  if (!navEl?.isConnected) return false;
+  if (!hydrated || library.loading) { renderShell(); return true; }
+  render();
   return true;
 }
 
 export async function loadPlaylists() {
-  const request = libraryRequest;
+  const ticket = library.generation;
   const list = await db.getPlaylists();
-  if (request === libraryRequest) setPlaylists(list);
+  if (ticket === library.generation) setPlaylists(list);
 }
 
 // 清库或换源由调用方作废旧读取；列表写入也需先作废在途读取再扫描。
-function invalidateLoad() { libraryRequest++; invalidateLibraryLoad(); pendingBacking.clear(); }
+function invalidateLoad() { library.invalidate(); viewsLoading = true; invalidateLibraryLoad(); }
 
 /* ---------------- 容器与导航 ---------------- */
 
@@ -84,10 +92,9 @@ export function init() {
   sideSrcEl = document.getElementById('sideSrc');
   const mark = document.getElementById('brandMark');
   if (mark) mark.innerHTML = icon('music');
-  firstLoad = libraryRequest = 0; libraryLoads = 0;
-  firstLoadDone = true;
-  pendingBacking.clear();
+  hydrated = false;
   setContentEl(rootEl);
+  viewsLoading = library.loading;
   // 列表层与页面层需要的外壳动作：只注入，不让它们反向 import 这个文件
   initList({ renderContent, render, loadPlaylists });
   initPages({ renderContent, render, pickFolder, rescanAndRefresh, loadPlaylists, isLibraryLoading });
@@ -103,6 +110,24 @@ export function renderShell() {
 }
 
 export function isLibraryLoading() { return viewsLoading; }
+export function isViewReady() { return hydrated && !viewsLoading; }
+
+/**
+ * 等待“某次成功读取已提交且没有更晚的读取在途”。
+ * 启动的 hydrate 可能被后续扫描触发的补读越过，不能只看它自己的结果来恢复播放状态。
+ * 只返回 true；数据库一直失败时超时返回 false，避免拿空曲库去过滤并覆盖播放队列。
+ */
+export function whenReady(timeoutMs = 20000) {
+  return new Promise(resolve => {
+    const tick = () => {
+      if (isViewReady()) { resolve(true); return; }
+      if (Date.now() - start >= timeoutMs) { resolve(false); return; }
+      setTimeout(tick, 50);
+    };
+    const start = Date.now();
+    tick();
+  });
+}
 
 export function render() {
   renderNav();
@@ -176,6 +201,16 @@ function renderContent() {
 }
 
 function renderBody() {
+  // 启动时数据的读取与刷新并行。列表可以保留旧快照，但设置页不能用默认空值呈现可切换的外观；
+  // 返回只影响显示分支，渲染函数仍保持同步，导航入口和搜索壳始终存在。
+  if (viewsLoading && !nav.detail && nav.tab === 'settings') {
+    const status = document.createElement('div');
+    status.className = 'list-info';
+    status.setAttribute('role', 'status');
+    status.textContent = '正在读取媒体库…';
+    rootEl.appendChild(status);
+    return;
+  }
   if (nav.detail) {
     if (nav.detail.type === 'album') return renderAlbumDetail();
     if (nav.detail.type === 'artist') return renderArtistDetail();
@@ -210,11 +245,12 @@ export { setReconnectNeeded };
 
 /** 首屏先显示浏览外壳；曲库、播放列表到达后只更新数据区域，保留正在使用的导航。 */
 export function hydrateLibrary(load = loadFromDB) {
+  const ticket = library.generation + 1;
   const fail = e => {
     console.error('恢复媒体库失败', e);
-    firstLoadDone = true;
+    if (ticket !== library.generation) return {ok:false};
+    hydrated = true;
     viewsLoading = false;
-    pendingBacking.clear();
     rootEl?.removeAttribute('aria-busy');
     if (rootEl) {
       rootEl.innerHTML = '';
@@ -227,30 +263,26 @@ export function hydrateLibrary(load = loadFromDB) {
     return {ok:false};
   };
   viewsLoading = true;
-  pendingBacking.clear();
-  firstLoad = libraryLoads;
-  firstLoadDone = false;
-  pendingBacking.add(libraryLoads);
   return load().then(ok => {
     if (!ok) return {ok:false};
-    if (firstLoadDone) return {ok:true};
-    firstLoadDone = true;
-    pendingBacking.clear();
-    viewsLoading = false;
-    renderIntoOpenLibrary();
+    if (load === loadFromDB && !library.settle(ticket)) {
+      // 迟到的旧请求只不写库、不替换当前列表；屏幕是否仍在加载由最新快照决定。
+      return {ok:false};
+    }
+    hydrated = true;
+    if (library.settle(ticket)) viewsLoading = false;
+    renderIntoOpenLibrary(ticket);
     return {ok:true};
   }).catch(fail);
 }
 
-function renderIntoOpenLibrary() {
-  if (viewsLoading || pendingRender || !navEl?.isConnected) return;
-  pendingRender = true;
+function renderIntoOpenLibrary(ticket = library.generation) {
+  if (!navEl?.isConnected) return;
   // 在已画过的 HTML 上提交列表。让出一次任务，但不把 rAF 当成业务进度条件。
   setTimeout(() => {
-    if (!pendingRender) return;
-    pendingRender = false;
-    if (viewsLoading || !navEl?.isConnected) return;
-    pendingBacking.clear();
+    if (ticket !== library.generation || !navEl?.isConnected || !hydrated) return;
+    // 在途更新仍可展示最后的完整快照，但不能清除它自己的“仍有任务在更新”保护。
+    viewsLoading = library.loading;
     rootEl?.removeAttribute('aria-busy');
     renderNav(); renderContent(); updateSideStats();
     setTimeout(loadVisibleArt, 60);
@@ -318,22 +350,23 @@ function pickFiles() {
 }
 
 export async function rescanAndRefresh(showToast = true) {
-  invalidateLoad();
   const r = await scanner.scan();
   if (r.skipped) {
     if (showToast) toast('扫描正在进行中，请稍候');
     return r;
   }
   if (r.blocked) {
-    setReconnectNeeded(true);
-    render();
+    setReconnectNeeded(true); invalidateLoad();
+    if (isViewReady()) render(); else renderShell();
     if (showToast) toast('音乐文件夹需要重新授权');
     return r;
   }
   invalidateLibraryLoad();
   const loaded = await loadFromDB();
+  // loadFromDB 已对该次“最新提交”做了 settle；这里只按结果决定重绘。
+  if (loaded.ok) { hydrated = true; viewsLoading = library.loading; }
   if (viewsLoading) renderShell();
-  else if (loaded) render();
+  else if (loaded.ok) render();
   if (showToast) {
     const parts = [`新增 ${r.added} 首`];
     if (r.updated) parts.push(`更新 ${r.updated} 首`);

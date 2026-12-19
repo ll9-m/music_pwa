@@ -84,6 +84,16 @@ try {
   });
   await evalInPage(`document.querySelector('#nav [data-tab="songs"]').click()`);
   await until(`document.querySelector('#view .empty')?.textContent.includes('选择你的音乐文件夹')`, '恢复成功的空库显示预期的选择目录入口');
+  // 启动补读被后一读取越过：必须仍由最后一次读取解除加载状态，且播放器已挂上。
+  const superseded = await evalInPage(`(async () => {
+    const D = window.__musicDebug;
+    const first = D.views.hydrateLibrary();
+    const second = D.views.loadFromDB();
+    await Promise.allSettled([first, second]);
+    const ready = await D.views.whenReady(3000);
+    return { ready, loading: D.views.isLibraryLoading(), player: !!D.player.getAudio() };
+  })()`);
+  check(superseded.ready && !superseded.loading && superseded.player, '后发读取越过启动补读时仍能解除加载并保留播放器');
   check(await evalInPage(`window.__musicDebug.player.getAudio()?.tagName === 'AUDIO'`), '真实数据库恢复后播放器已挂载');
   check(errors.length === 0, '浏览器未产生启动异常：' + errors.join('; '));
 } catch (e) {

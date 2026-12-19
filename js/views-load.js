@@ -28,3 +28,41 @@ export function mergeTracks(list, byRel) {
   for (const [rel, t] of merged) byRel.set(rel, t);
   return { tracks: [...merged.values()], missing };
 }
+
+// IndexedDB 读取和歌曲、列表的更新是临界区。每次读取产生递增序号；完成时只提交最新结果。
+// 失败回调必须走同一个“最新快照”判断，否则前面的延迟查询不能更新 DOM，也不能释放加载状态。
+export function createLibraryLoader({ readTracks, readPlaylists, writeMissing, applyTracks, applyPlaylists }) {
+  let generation = 0, loading = true;
+  return {
+    get loading() { return loading; },
+    get generation() { return generation; },
+    // 用户明确换源/清库前先作废旧读取；新源随后自己的 loadFromDB 再占新一代。
+    invalidate() { generation++; loading = true; },
+    async load() {
+      const ticket = ++generation;
+      loading = true;
+      try {
+        const list = await readTracks();
+        if (ticket !== generation) return false;
+        const merged = await applyTracks(list, ticket);
+        const lists = await readPlaylists();
+        if (ticket !== generation) return false;
+        applyPlaylists(lists);
+        if (merged.missing?.length && ticket === generation) {
+          // 只在结果仍是最新快照时补齐缺失 ID；旧读取不能覆盖清库后的状态。
+          if (ticket === generation) await writeMissing(merged.missing);
+        }
+        return { ok: true, ticket };
+      } catch (e) {
+        if (ticket === generation) loading = false;
+        throw e;
+      }
+    },
+    // 数据已提交且没有更晚的同代读取时，才允许解除 UI 的加载占位。
+    settle(ticket) {
+      if (ticket !== generation) return false;
+      loading = false;
+      return true;
+    },
+  };
+}

@@ -57,21 +57,20 @@ async function boot() {
     setTimeout(resolve, 120);
   });
   const paintReady = yieldForPaint();
-  let started = false;
-  const runtime = (async () => {
-    const [loaded] = await Promise.all([views.hydrateLibrary(), paintReady]);
-    const ok = Boolean(loaded?.ok);
-    if (!ok) return false;
-    // 播放器不依赖目录权限或后台扫描；以明确的读取成功状态启动。
+  const runtime = paintReady.then(() => {
     startPlayer();
-    started = true;
-    // 播放状态与背景独立恢复，不阻塞首组曲目或播放器挂载。
-    setTimeout(() => {
-      player.restoreState().catch(e => console.warn('恢复播放状态失败', e));
-      ambient.syncTheme();
-    }, 0);
-    return true;
-  })();
+    // 壁纸目录只查授权，不读媒体；开关关着时也不扫描，设置页仍能看到已记住的目录。
+    setTimeout(() => wallpaper.restoreCandidate({ load: prefs().wallpaperOn }).catch(e => console.warn('恢复壁纸失败', e)), 0);
+    if (!prefs().wallpaperOn) ambient.syncTheme();
+  });
+  // 初次进入显示壳后，补读不会把恢复中的 UI 标为阻塞首屏。任务失败时保留可见的重试入口。
+  views.hydrateLibrary().catch(e => console.warn('恢复媒体库失败', e));
+  // 启动补读可能被扫描触发的后一次读取越过；等“最后一次读取已提交”再恢复播放队列，
+  // 否则会拿不完整曲库过滤队列，把恢复出来的歌单清空。
+  Promise.all([paintReady, views.whenReady()]).then(([, ok]) => {
+    if (!ok) return;
+    player.restoreState().catch(e => console.warn('恢复播放状态失败', e));
+  });
 
   // 授权检查不依赖用户动作，后台并行恢复；恢复扫描、读取曲库与播放器初始化互不阻塞。
   (async () => {
@@ -83,8 +82,10 @@ async function boot() {
       if (!scanner.hasSource()) return;
       if (perm === 'granted' && prefs().scanAtBoot) {
         scanner.scan().then(async r => {
-          if (r && !r.blocked && (r.added || r.removed || r.updated)) {
-            if (await views.loadFromDB()) views.render();
+          // 扫描可能在首次授权/回前台期间已被别的任务占用；下一次调用仍会读取 DB 完整结果。
+          if (!r || r.blocked) return;
+          if (r.skipped || r.added || r.removed || r.updated) {
+            if (views.isViewReady()) await views.refreshRendered();
           }
         }).catch(e => console.warn('启动扫描失败', e));
       }

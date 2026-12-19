@@ -404,6 +404,10 @@ export function applyPrefs() {
   const item = state.items[state.index];
   // 填充方式改了要立刻重画当前这张：否则要等下一次切换才生效
   if (item && state.timer) showItem(state.index);
+  // 启动时开关是关的，只恢复了目录；这时打开壁纸要按需扫描，而不是让用户重新选目录。
+  if (prefs().wallpaperOn && !state.items.length && !state.scanning && state.dir) {
+    loadFrom(state.dir).catch((e) => console.warn('加载壁纸目录失败', e));
+  }
 }
 
 /* ---------------- 目录句柄 ---------------- */
@@ -472,14 +476,23 @@ export async function restore() {
   }
 }
 
-/** 仅在用户打开壁纸时取出目录并查权限；授权仍留给已有用户手势入口。 */
-export async function restoreCandidate() {
+/**
+ * 启动时恢复壁纸目录。
+ * 壁纸开关关着时只记住目录和授权状态，不扫描媒体（大目录扫描不该为没启用的功能付代价）；
+ * 用户之后在设置里打开壁纸，applyPrefs 再按需载入。
+ */
+export async function restoreCandidate({ load = true } = {}) {
   try {
     const recs = await db.getAllHandles();
     const rec = recs.find(r => r && r.key === HANDLE_KEY);
     if (rec?.handle && typeof rec.handle.queryPermission === 'function') {
       const perm = await rec.handle.queryPermission({ mode: 'read' });
-      if (perm === 'granted') return await loadFrom(rec.handle);
+      if (perm === 'granted') {
+        if (load) return await loadFrom(rec.handle);
+        state.dir = rec.handle;
+        state.dirName = rec.handle.name || '';
+        return 0;
+      }
       state.pending = rec.handle;
     }
   } catch (e) { console.warn('恢复壁纸目录失败', e); }
