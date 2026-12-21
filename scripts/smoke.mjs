@@ -20,6 +20,7 @@ const CHECKS = [
   ['壁纸播放列表', '.smoke/wp-playlist-check.mjs', false],
   ['壁纸与海面交接', '.smoke/wp-handoff-check.mjs', false],
   ['设置页行与图标方向', '.smoke/settings-rows-check.mjs', false],
+  ['空队列起播（下一首播放后按播放）', '.smoke/queue-start-check.mjs', false],
   ['网页壁纸开关', '.smoke/wp-web-toggle-check.mjs', false],
   ['海面渲染与混色', '.smoke/ambient-split-check.mjs', false],
 ];

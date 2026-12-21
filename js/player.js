@@ -303,7 +303,12 @@ export async function prev() {
 export async function toggle() {
   if (!state.queue.length) return;
   if (audio.paused) {
-    if (!audio.src && state.pos >= 0) return load(state.queue[state.pos], { autoplay: true });
+    // 队列里有歌但还没起播（pos<0 或没有 src）：从当前位置（没有就第一首）加载。
+    // 不能对空 src 调 play()——那样播放键会没反应（先「下一首播放」再按播放就踩到）
+    if (!audio.src || state.pos < 0) {
+      if (state.pos < 0) state.pos = 0;
+      return load(state.queue[state.pos], { autoplay: true });
+    }
     try { await audio.play(); } catch { }
   } else {
     audio.pause();
@@ -341,7 +346,7 @@ export function toggleMute() {
 // rel 可传单个字符串或数组（多选批量加入）
 export function playNextInQueue(rel) {
   const rels = Array.isArray(rel) ? rel : [rel];
-  if (state.pos < 0) { state.queue.unshift(...rels); state.baseQueue.unshift(...rels); state.pos = -1; }
+  if (state.pos < 0) { state.queue.unshift(...rels); state.baseQueue.unshift(...rels); bumpQueue(); }
   else {
     state.queue.splice(state.pos + 1, 0, ...rels);
     bumpQueue();
