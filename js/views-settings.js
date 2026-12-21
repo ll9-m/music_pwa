@@ -181,8 +181,8 @@ export function renderSettings(ctx) {
       <div class="set-row"><div class="lab"><b>存储占用</b><span id="storageInfo">计算中…</span></div></div>
       <div class="set-row" id="rowInstall" hidden><div class="lab"><b>安装应用</b><span>像原生应用一样从桌面 / 主屏启动</span></div><button class="btn small" id="btnInstall">${icon('download')}安装</button></div>
       <div class="set-row"><div class="lab"><b>检查更新</b><span>发现新版本后自动下载并刷新页面</span></div><button class="btn ghost small" id="btnUpdate">${icon('refresh')}检查</button></div>
-      <div class="set-row"><div class="lab"><b>导出备份</b><span>播放列表、喜欢与播放统计保存为跨设备通用 JSON（格式 v${BACKUP_SCHEMA}）</span></div><button class="btn ghost small" id="btnExport">${icon('download')}导出</button></div>
-      <div class="set-row"><div class="lab"><b>恢复备份</b><span>从备份 JSON 合并恢复（不删除现有数据）</span></div><button class="btn ghost small" id="btnImport">${icon('upload')}导入</button></div>
+      <div class="set-row"><div class="lab"><b>导出备份</b><span>播放列表、喜欢与播放统计保存为跨设备通用 JSON（格式 v${BACKUP_SCHEMA}）</span></div><button class="btn ghost small" id="btnExport">${icon('upload')}导出</button></div>
+      <div class="set-row"><div class="lab"><b>恢复备份</b><span>从备份 JSON 合并恢复（不删除现有数据）</span></div><button class="btn ghost small" id="btnImport">${icon('download')}导入</button></div>
       <div class="set-row"><div class="lab"><b>清除播放统计</b><span>重置播放次数与最近播放</span></div><button class="btn ghost small" id="btnClearStats">清除</button></div>
       <div class="set-row"><div class="lab"><b>清空媒体库</b><span>删除所有索引与封面缓存（源文件不受影响）</span></div><button class="btn ghost-danger small" id="btnWipe">清空</button></div>
     </div>

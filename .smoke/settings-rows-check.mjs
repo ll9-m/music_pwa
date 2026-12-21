@@ -32,4 +32,28 @@ const seen = new Map();
 for (const row of rows) { const k = row.replace(/^\d+\. /, ''); seen.set(k, (seen.get(k) || 0) + 1); }
 const dup = [...seen].filter(([, n]) => n > 1);
 console.log(dup.length ? '重复的行: ' + JSON.stringify(dup) : '没有重复的行');
-ws.close(); edge.kill(); server.kill(); process.exit(0);
+
+// 导入 / 导出的图标方向：导出是数据离开应用（upload 箭头朝外），导入是数据进入应用（download 箭头朝里）
+const iconRes = await send('Runtime.evaluate', {
+  expression: `(async () => {
+    const { icon } = await import('/js/ui.js');
+    // 两边都过一遍 DOM 序列化再比：innerHTML 会把自闭合标签改写成成对标签，直接比字符串永远不相等
+    const inner = (name) => { const t = document.createElement('div'); t.innerHTML = icon(name); return t.querySelector('svg').innerHTML; };
+    const want = { btnExport: inner('upload'), btnImport: inner('download'), btnInstall: inner('download') };
+    const out = {};
+    for (const [id, markup] of Object.entries(want)) {
+      const svg = document.querySelector('#' + id + ' svg');
+      out[id] = !!svg && svg.innerHTML.trim() === markup.trim();
+    }
+    return JSON.stringify(out);
+  })()`,
+  awaitPromise: true, returnByValue: true,
+}, sid);
+const icons = JSON.parse(iconRes.result.value);
+console.log('图标方向: ' + JSON.stringify(icons));
+const iconsOk = Object.values(icons).every(Boolean);
+if (!iconsOk) console.log('✗ 导入 / 导出图标方向不对');
+
+const ok = !dup.length && iconsOk;
+if (ok) console.log('完成');
+ws.close(); edge.kill(); server.kill(); process.exit(ok ? 0 : 1);
