@@ -384,7 +384,6 @@ function hideLayer() {
 export function syncTheme() {
   const glass = document.documentElement.dataset.theme === 'glass';
   const on = glass && prefs().wallpaperOn && state.items.length > 0;
-  if (ambient.enabled === on) { document.body.classList.toggle('wp-on', on); return; }
   document.body.classList.toggle('wp-on', on);
   if (on) {
     ambient.setEnabled(false);

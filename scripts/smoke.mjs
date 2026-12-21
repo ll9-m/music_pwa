@@ -18,6 +18,7 @@ const CHECKS = [
   ['壁纸按钮（播放条 / 大屏页 / 弹窗）', '.smoke/wp-buttons-check.mjs', false],
   ['壁纸选择器', '.smoke/wp-picker-check.mjs', false],
   ['壁纸播放列表', '.smoke/wp-playlist-check.mjs', false],
+  ['壁纸与海面交接', '.smoke/wp-handoff-check.mjs', false],
   ['网页壁纸开关', '.smoke/wp-web-toggle-check.mjs', false],
   ['海面渲染与混色', '.smoke/ambient-split-check.mjs', false],
 ];

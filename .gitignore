@@ -17,6 +17,7 @@ node_modules/
 !.smoke/wp-video-thumb-check.mjs
 !.smoke/wp-buttons-check.mjs
 !.smoke/wp-playlist-check.mjs
+!.smoke/wp-handoff-check.mjs
 !.smoke/update-check.mjs
 !.smoke/wp-picker-shot.mjs
 !.smoke/ambient-split-check.mjs

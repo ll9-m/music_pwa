@@ -232,6 +232,15 @@ const CHECKS = [
     test: (s) => /addEventListener\('ended'/.test(s) && /wallpaperSwitch === 'timer'/.test(s),
   },
   {
+    // ambient.js 没有导出 enabled（它在内部分配给 S），读到的永远是 undefined：
+    // 拿它做「状态已一致」的早退判断等于恒假，形同虚设；哪天有人把它导出了，
+    // 早退就会变成真 bug——运行中打开壁纸时壁纸永远不接管。
+    id: 'WP8', file: 'js/wallpaper.js', desc: '壁纸与海面的交接不依赖 ambient.enabled（该字段未导出，读到的恒为 undefined）',
+    test: (s) => !/ambient\.enabled/.test(s)
+      && /ambient\.setEnabled\(false\)/.test(s) && /ambient\.syncTheme\(\)/.test(s)
+      && !/export const enabled|export let enabled/.test(read('js/ambient.js')),
+  },
+  {
     id: 'T1', file: 'sw.js', desc: '封面染色的新模块进入预缓存清单（离线也要能用）',
     test: (s) => /'\.\/js\/tint\.js'/.test(s),
   },
@@ -339,7 +348,7 @@ const ENFORCED = new Set([
   'Q2', 'Q3', 'Q5', 'Q7', 'Q10',
   'V4', 'V6',
   'K3', 'CACHE',
-  'WP1', 'WP2', 'WP3', 'WP4', 'WP5', 'WP6', 'WP7',
+  'WP1', 'WP2', 'WP3', 'WP4', 'WP5', 'WP6', 'WP7', 'WP8',
   'T1', 'T2', 'T3', 'T4', 'C1', 'E1', 'W1', 'W2', 'W3', 'W4', 'P1',
   'SC1', 'M1', 'M2', 'M3', 'B1', 'B2', 'B3',
 ]);
