@@ -147,12 +147,13 @@ const CHECKS = [
     test: (s) => /nav\.detail\.key \?\? nav\.detail\.path/.test(s),
   },
   {
-    id: 'D32', file: 'sw.js', desc: 'SW 安装在关键资源缓存不足时失败；put 用 waitUntil；controllerchange 监听先于 register',
+    id: 'D32', file: 'sw.js', desc: 'SW 安装校验缓存完整性；install 不抢先接管；controllerchange 监听先于 register',
     test: (s) => {
       const html = read('index.html');
       const boot = read('js/boot.js');
       return /throw new Error\('资源缓存失败/.test(s)
-        && /e\.waitUntil\(cache\.put\(req, copy\)\)/.test(s)
+        // install 内 skipWaiting 会在会话中途接管并删旧缓存，正在加载的旧页面随即断资源
+        && !/\.then\(\(\) => self\.skipWaiting\(\)\)/.test(s)
         && /<script type="module" src="js\/boot\.js">/.test(html)
         && /import '\.\/main\.js'/.test(boot)
         && boot.indexOf('controllerchange') >= 0
@@ -168,8 +169,11 @@ const CHECKS = [
     test: (s) => /function buildSkyLayer\(\)/.test(s) && /S\.sky = document\.createElement\('canvas'\)/.test(s),
   },
   {
-    id: 'Q5', file: 'sw.js', desc: '静态资源改 stale-while-revalidate（命中缓存先返回，后台 waitUntil 更新）',
-    test: (s) => /cache\.match\(req\)/.test(s) && /e\.waitUntil\(network\)/.test(s),
+    id: 'Q5', file: 'sw.js', desc: '静态资源缓存优先且不回写，避免旧 worker 混写新版本文件',
+    test: (s) => /const cached = await cache\.match\(req\)/.test(s)
+      && /if \(cached\) return cached;/.test(s)
+      && !/cache\.put\(req, copy\)/.test(s)
+      && !/cache\.put\(key,/.test(s),
   },
   {
     id: 'Q7', file: 'js/player.js', desc: '播放状态拆成 playstate（队列）与 playpos（位置）两条键，避免整队写放大',

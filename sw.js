@@ -1,6 +1,7 @@
 // Service Worker：预缓存应用外壳，离线可用（音乐文件本身通过 File System Access 读取，不走网络）
 // 缓存版本号：改动任何被缓存的资源后必须 +1，否则用户会继续用旧缓存
 // 版本历史（只留最近几条，完整记录见 git log）：
+//   v65 修复安装后首次打开长时间白屏：缓存按版本原子整体替换，旧 worker 不再混写新文件
 //   v64 修复空队列「下一首播放」后按播放键无反应；应用版本号显示 1.5.4
 //   v63 设置页导入 / 导出图标对调；应用版本号显示 1.5.3
 //   v62 壁纸与海面的交接不再读未导出的 ambient.enabled；应用版本号显示 1.5.2
@@ -40,7 +41,7 @@
 //   v28 壁纸播放：切换方式（播完/定时）与填充方式（不放大/完整/铺满）
 //   v27 壁纸背景：液态玻璃主题可改用本地壁纸文件夹的图片/视频当背景
 //   v26 质量整改：元数据解析修正、扫描授权超时、状态一致性、渲染性能与代码精简
-const CACHE = 'local-music-pwa-v64';
+const CACHE = 'local-music-pwa-v65';
 const PREFIX = 'local-music-pwa-';   // 只清理本应用的缓存：同域可能还有别的站点
 const ASSETS = [
   './',
@@ -94,37 +95,72 @@ const ASSETS = [
   './icons/maskable-512.png',
 ];
 
+// 没有缓存又等不到网络时返回的兜底页：至少让用户看到“在加载 / 可重试”，
+// 而不是一个只有背景色的空窗口。联网后自动重试一次。
+const BOOT_HINT_HTML = `<!doctype html><meta charset="utf-8"><title>本地音乐</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;
+    background:#f7f6f3;color:#333;font:14px/1.7 system-ui,-apple-system,"Segoe UI",sans-serif}
+  .box{text-align:center;padding:24px}
+  button{margin-top:14px;padding:8px 20px;border-radius:8px;border:0;cursor:pointer;
+    background:#2e6b5e;color:#fff;font-size:14px}
+</style>
+<div class="box"><b>正在准备本地音乐…</b><p id="s">首次安装或更新后需要联网加载一次。</p>
+<button id="r">重新加载</button></div>
+<script>
+  var s=document.getElementById('s');
+  document.getElementById('r').onclick=function(){location.reload()};
+  addEventListener('online',function(){location.reload()});
+  setTimeout(function(){s.textContent='网络较慢，请检查网络后点“重新加载”。'},6000);
+</script>`;
+
 // 页面发现新旧版本不一致时，可以让还在等待的 worker 立刻接管
 self.addEventListener('message', (e) => {
   if (e.data?.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
+/** 写入整份预缓存并校验完整性；返回实际命中数 */
+async function precache() {
+  const c = await caches.open(CACHE);
+  try {
+    await c.addAll(ASSETS);
+  } catch {
+    // 单个资源 404 不应让整个安装失败；逐个补齐后仍可正常接管
+    await Promise.all(ASSETS.map((url) => c.add(url).catch(() => {})));
+  }
+  const keys = await c.keys();
+  const hit = ASSETS.filter((u) => {
+    const tail = u.replace('./', '');
+    return keys.some((k) => k.url.endsWith(tail));
+  }).length;
+  return { total: ASSETS.length, hit };
+}
+
 self.addEventListener('install', (e) => {
-  e.waitUntil(
-    caches.open(CACHE)
-      .then(async (c) => {
-        try {
-          await c.addAll(ASSETS);
-        } catch {
-          // 单个资源 404 不应让整个安装失败；逐个补齐后仍可正常接管
-          await Promise.all(ASSETS.map((url) => c.add(url).catch(() => {})));
-        }
-        // 关键资源几乎一个都没缓存上时必须让安装失败：
-        // 空缓存接管后，离线打开就是白屏（比安装失败严重得多）
-        const keys = await c.keys();
-        const hit = ASSETS.filter((u) => {
-          const tail = u.replace('./', '');
-          return keys.some((k) => k.url.endsWith(tail));
-        }).length;
-        if (hit < Math.ceil(ASSETS.length / 2)) throw new Error('资源缓存失败：' + hit + '/' + ASSETS.length);
-      })
-      .then(() => self.skipWaiting())
-  );
+  e.waitUntil(precache().then(({ hit, total }) => {
+    // 关键资源几乎一个都没缓存上时必须让安装失败：
+    // 空缓存接管后，离线打开就是白屏（比安装失败严重得多）
+    if (hit < Math.ceil(total / 2)) throw new Error('资源缓存失败：' + hit + '/' + total);
+  }));
+  // 不在 install 里 skipWaiting：新 worker 先待命，等所有旧页面关闭后在下一次启动接管。
+  // 否则新 worker 会在会话中途接管并删旧缓存，正在加载的旧页面随即断资源而白屏。
 });
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys()
+    // 旧版本页面在退出前可能清过缓存，这里先确认本版缓存完整，缺了就重灌，
+    // 否则一个“已安装但缓存空”的 worker 会让下次打开直接白屏。
+    caches.open(CACHE)
+      .then(async (c) => {
+        const keys = await c.keys();
+        // 只在缓存确实不完整时补写；每次激活都重灌会白白下载几十个文件。
+        if (keys.length >= Math.ceil(ASSETS.length / 2)) return;
+        const { hit, total } = await precache();
+        if (hit < Math.ceil(total / 2)) throw new Error('接管前缓存不完整：' + hit + '/' + total);
+      })
+      .catch((err) => console.warn('缓存补齐失败，继续接管', err))
+      .then(() => caches.keys())
       // 只删本应用的旧版本缓存：GitHub Pages 等同域站点可能还有别的应用缓存，
       // 之前「删掉同源下所有缓存」会误伤别人的站点
       .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k))))
@@ -241,38 +277,29 @@ self.addEventListener('fetch', (e) => {
         const network = fetch(req, { cache: 'no-store' }).then(async (res) => {
           if (!res.ok || res.type === 'opaque') return res;
           if (res.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'text/html') return res;
-          const html = await res.clone().text();
-          // 托管页的 404 也常返回 HTML 与 200；不能拿它替换可用的外壳。
-          if (!/<html[\s>]/i.test(html)) return res;
-          await cache.put(key, new Response(html, {
-            status: 200, statusText: res.statusText, headers: res.headers,
-          }));
+          // 只用于“完全没有缓存”的首次访问，不写回缓存：外壳必须由同一版本的 install 原子写入。
+          // 旧 worker 仍在服务时把新 HTML 写进旧缓存，会让 HTML 与模块版本不一致，首屏直接白屏。
           return res;
         }).catch(() => null);
         // 有缓存时，网络结果不依赖当前导航的生命周期；若网络断掉或迟迟不响应，也不白白耗掉离线时间。
         if (cached) { e.waitUntil(network); return cached; }
-        const fresh = await network;
-        return fresh || new Response('<!doctype html><meta charset="utf-8"><title>本地音乐</title><p>当前离线，页面缓存尚不可用。请联网后重试。</p>', { status: 504, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+        // 没有缓存（刚安装或缓存被清空）：最多等 8 秒。跨境访问常是“连接挂着不回”，
+        // 干等会让安装后的窗口停在纯背景色上，看起来就是白屏。
+        const fresh = await Promise.race([network, new Promise((r) => setTimeout(() => r(null), 8000))]);
+        return fresh || new Response(BOOT_HINT_HTML, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
       })
     );
     return;
   }
-  // 静态资源：先给缓存、后台再更新（stale-while-revalidate）。
-  // 网络优先会让每次启动都要等网络往返；离线时更是先失败再回落缓存，首屏明显变慢。
-  // 注意：缓存的旧版本会在下一次加载被后台更新覆盖，SW 安装时也会把最新资源写进缓存。
+  // 静态资源：缓存优先，未命中才走网络。
+  // 不做后台回写：旧 worker 服务旧页面时若把新文件写进旧缓存，会出现「新 HTML + 旧模块」的
+  // 混合版本，ES module 加载失败且没有报错入口，表现为长时间白屏。更新只通过新 worker 的
+  // install 原子替换整份缓存完成。
   e.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(req);
-      const network = fetch(req).then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          // 用 waitUntil 保住这次写入：否则 SW 在 put 完成前被终止，缓存就白更新了
-          e.waitUntil(cache.put(req, copy));
-        }
-        return res;
-      }).catch(() => null);
-      if (cached) { e.waitUntil(network); return cached; }
-      const res = await network;
+      if (cached) return cached;
+      const res = await fetch(req).catch(() => null);
       return res || new Response('离线且没有缓存', { status: 504, statusText: 'Offline' });
     })
   );

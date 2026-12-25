@@ -42,6 +42,7 @@ async function boot() {
   views.init();
   // 先画浏览壳：音频、壁纸恢复、曲库 IO 都可以在这之前独立推进，但都不阻止可操作的首屏。
   views.renderShell();
+  window.__appReady = true; // 首屏骨架已可见，供启动兜底提示判断
   requestAnimationFrame(() => { if (document.activeElement === document.body) document.body.tabIndex = -1; });
   player.setAudio(audio, views.trackByRel);
   eq.registerAudio(audio);

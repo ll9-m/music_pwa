@@ -303,3 +303,17 @@ html.tint-on #sidebar::after {
   background: linear-gradient(0deg, rgb(var(--tint-rgb, 46 107 94) / .2), rgb(var(--tint-rgb, 46 107 94) / 0));
 }
 
+
+#bootHint {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 50;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: rgba(20, 20, 20, .82);
+  color: #fff;
+  font-size: 13px;
+  max-width: 80vw;
+}
